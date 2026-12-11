@@ -1,0 +1,178 @@
+import React from 'react';
+import {
+  BarChart3,
+  BookMarked,
+  CalendarDays,
+  FileEdit,
+  Flame,
+  LayoutDashboard,
+  Map,
+  Menu,
+  Mic,
+  NotebookPen,
+  Settings,
+  Users,
+  X,
+} from 'lucide-react';
+import { useProgress } from '../context/ProgressContext';
+import type { PageId } from '../types/progress';
+
+interface NavItem {
+  id: PageId;
+  label: string;
+  icon: React.FC<{ className?: string }>;
+}
+
+const NAV_ITEMS: NavItem[] = [
+  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { id: 'training', label: "Today's Training", icon: CalendarDays },
+  { id: 'roadmap', label: '100-Day Roadmap', icon: Map },
+  { id: 'speaking', label: 'Speaking Practice', icon: Mic },
+  { id: 'speech-creator', label: 'Speech Content Creator', icon: FileEdit },
+  { id: 'vocabulary', label: 'Vocabulary Bank', icon: BookMarked },
+  { id: 'soft-skills', label: 'Soft Skills Lab', icon: Users },
+  { id: 'analytics', label: 'Progress Analytics', icon: BarChart3 },
+  { id: 'journal', label: 'Daily Journal', icon: NotebookPen },
+  { id: 'settings', label: 'Settings', icon: Settings },
+];
+
+interface SidebarProps {
+  mobileOpen: boolean;
+  onCloseMobile: () => void;
+}
+
+export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) => {
+  const { activePage, setActivePage, state } = useProgress();
+
+  const completedDays = Object.values(state.days).filter((d) => d.completed).length;
+
+  const handleSelect = (id: PageId) => {
+    setActivePage(id);
+    onCloseMobile();
+  };
+
+  const navContent = (
+    <div className="flex h-full flex-col justify-between bg-white px-4 py-5 dark:bg-slate-900">
+      <div>
+        <div className="mb-6 flex items-center justify-between px-2">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 text-sm font-bold text-white shadow-xs">
+              S100
+            </div>
+            <div>
+              <h1 className="text-base font-bold tracking-tight text-slate-900 dark:text-white">
+                SkillRise 100
+              </h1>
+              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Communication Mastery
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onCloseMobile}
+            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 lg:hidden dark:text-slate-400 dark:hover:bg-slate-800"
+            aria-label="Close menu"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <nav className="space-y-1">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const isActive = activePage === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleSelect(item.id)}
+                className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition-colors ${
+                  isActive
+                    ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100'
+                }`}
+              >
+                <Icon
+                  className={`h-4 w-4 shrink-0 ${
+                    isActive ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400 dark:text-slate-500'
+                  }`}
+                />
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+
+      <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-800/50">
+        <div className="flex items-center justify-between text-xs font-medium text-slate-600 dark:text-slate-300">
+          <span>Day {state.currentDay} of 100</span>
+          <span className="flex items-center gap-1 text-amber-600 dark:text-amber-400">
+            <Flame className="h-3.5 w-3.5" />
+            {state.streak.current}d
+          </span>
+        </div>
+        <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+          <div
+            className="h-full rounded-full bg-blue-600 transition-all duration-300"
+            style={{ width: `${completedDays}%` }}
+          />
+        </div>
+        <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+          {completedDays}/100 days completed
+        </p>
+      </div>
+    </div>
+  );
+
+  return (
+    <>
+      {/* Desktop sidebar */}
+      <aside className="hidden w-64 shrink-0 border-r border-slate-200 lg:block dark:border-slate-800">
+        <div className="sticky top-0 h-screen overflow-y-auto">{navContent}</div>
+      </aside>
+
+      {/* Mobile drawer */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-40 flex lg:hidden">
+          <div
+            className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
+            onClick={onCloseMobile}
+          />
+          <div className="relative z-50 h-full w-68 border-r border-slate-200 dark:border-slate-800">
+            {navContent}
+          </div>
+        </div>
+      )}
+    </>
+  );
+};
+
+export const MobileHeader: React.FC<{ onOpenMobile: () => void }> = ({ onOpenMobile }) => {
+  const { state, activePage, setActivePage } = useProgress();
+  const title = NAV_ITEMS.find((i) => i.id === activePage)?.label ?? 'SkillRise 100';
+
+  return (
+    <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur-xs lg:hidden dark:border-slate-800 dark:bg-slate-900/95">
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={onOpenMobile}
+          className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+          aria-label="Open menu"
+        >
+          <Menu className="h-5 w-5" />
+        </button>
+        <span className="text-sm font-semibold text-slate-900 dark:text-white">{title}</span>
+      </div>
+      <button
+        type="button"
+        onClick={() => setActivePage('training')}
+        className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+      >
+        Day {state.currentDay}
+      </button>
+    </header>
+  );
+};
