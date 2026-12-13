@@ -84,7 +84,7 @@ export const RoadmapPage: React.FC = () => {
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
-                    Day {day.dayNumber} • {day.level}
+                    Level {day.dayNumber} • {day.level}
                   </span>
                   {dp.completed ? (
                     <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
@@ -143,7 +143,7 @@ export const RoadmapPage: React.FC = () => {
                   ) : (
                     <>
                       <Lock className="h-3.5 w-3.5" />
-                      Complete Day {day.dayNumber - 1} to Unlock
+                      Clear Level {day.dayNumber - 1} to Unlock
                     </>
                   )}
                 </button>

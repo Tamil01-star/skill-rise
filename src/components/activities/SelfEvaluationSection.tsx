@@ -67,14 +67,14 @@ export const SelfEvaluationSection: React.FC<SelfEvaluationSectionProps> = ({
 
     if (unlockedNext) {
       setFeedbackMsg(
-        `Day ${dayNumber} saved & completed! Day ${dayNumber + 1} is now unlocked.`
+        `Level ${dayNumber} cleared! Automatically advancing to Level ${dayNumber + 1}...`
       );
     } else if (!otherFiveCompleted) {
       setFeedbackMsg(
-        'Assessment saved! Complete the remaining activities above to unlock the next day.'
+        'Assessment saved! Complete the remaining activities above to unlock the next level.'
       );
     } else {
-      setFeedbackMsg(`Day ${dayNumber} assessment updated (Average: ${averageScore}/10).`);
+      setFeedbackMsg(`Level ${dayNumber} assessment updated (Average: ${averageScore}/10).`);
     }
   };
 

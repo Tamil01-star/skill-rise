@@ -91,7 +91,7 @@ export const DashboardPage: React.FC = () => {
         <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
-              <span>Day {state.currentDay} of 100</span>
+              <span>Level {state.currentDay} of 100</span>
               <span>•</span>
               <span>{currentCurriculum.level}</span>
             </div>
@@ -112,7 +112,7 @@ export const DashboardPage: React.FC = () => {
             onClick={handleContinueTraining}
             className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-blue-700"
           >
-            Continue Today&apos;s Training
+            Continue Level {state.currentDay} Training
             <ArrowRight className="h-4 w-4" />
           </button>
         </div>

@@ -107,7 +107,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
 
       <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-800/50">
         <div className="flex items-center justify-between text-xs font-medium text-slate-600 dark:text-slate-300">
-          <span>Day {state.currentDay} of 100</span>
+          <span>Level {state.currentDay} / 100</span>
           <span className="flex items-center gap-1 text-amber-600 dark:text-amber-400">
             <Flame className="h-3.5 w-3.5" />
             {state.streak.current}d
@@ -120,7 +120,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           />
         </div>
         <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-          {completedDays}/100 days completed
+          {completedDays}/100 levels cleared
         </p>
       </div>
     </div>

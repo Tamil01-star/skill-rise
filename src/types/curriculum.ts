@@ -1,13 +1,11 @@
 export type DifficultyLevel =
-  | 'Beginner'
-  | 'Beginner+'
-  | 'Easy'
-  | 'Easy+'
-  | 'Intermediate'
-  | 'Intermediate+'
-  | 'Upper Intermediate'
+  | 'Medium'
+  | 'Medium+'
+  | 'Upper Medium'
+  | 'Intermediate-Advanced'
   | 'Advanced'
   | 'Advanced+'
+  | 'Principal'
   | 'Expert Challenge';
 
 export interface StageInfo {

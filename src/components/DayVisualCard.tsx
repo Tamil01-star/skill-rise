@@ -1,5 +1,5 @@
-import React, { useRef, useState } from 'react';
-import { Download, Eye, Maximize2, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Box, Maximize2, Orbit, RotateCcw, X } from 'lucide-react';
 import type { DayVisual } from '../types/curriculum';
 
 interface DayVisualCardProps {
@@ -8,344 +8,241 @@ interface DayVisualCardProps {
   compact?: boolean;
 }
 
-function truncateLabel(text: string, max = 24): string {
-  if (text.length <= max) return text;
-  return text.slice(0, max - 1) + '…';
-}
+type CameraPreset = 'iso' | 'front' | 'top' | 'orbit';
 
-const DiagramSvg: React.FC<{ dayNumber: number; visual: DayVisual }> = ({
-  dayNumber,
-  visual,
-}) => {
+const PRESET_ANGLES: Record<Exclude<CameraPreset, 'orbit'>, { rx: number; ry: number }> = {
+  iso: { rx: 14, ry: -16 },
+  front: { rx: 0, ry: 0 },
+  top: { rx: 32, ry: 0 },
+};
+
+const Interactive3DStage: React.FC<{
+  dayNumber: number;
+  visual: DayVisual;
+  large?: boolean;
+}> = ({ dayNumber, visual, large = false }) => {
+  const [preset, setPreset] = useState<CameraPreset>('iso');
+  const [rotation, setRotation] = useState<{ rx: number; ry: number }>(PRESET_ANGLES.iso);
+  const [selectedNode, setSelectedNode] = useState<number>(0);
+
   const items = visual.elements.slice(0, 4);
-  while (items.length < 4) items.push(`Step ${items.length + 1}`);
+  while (items.length < 4) items.push(`Module ${items.length + 1}`);
+
+  // Gentle auto-orbit mode
+  useEffect(() => {
+    if (preset !== 'orbit') return;
+    let frame = 0;
+    const id = window.setInterval(() => {
+      frame += 0.06;
+      setRotation({
+        rx: 12 + Math.sin(frame) * 6,
+        ry: Math.cos(frame) * 18,
+      });
+    }, 50);
+    return () => window.clearInterval(id);
+  }, [preset]);
+
+  const selectPreset = (next: CameraPreset) => {
+    setPreset(next);
+    if (next !== 'orbit') {
+      setRotation(PRESET_ANGLES[next]);
+    }
+  };
+
+  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (preset === 'orbit') return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const nx = (e.clientX - rect.left) / rect.width - 0.5;
+    const ny = (e.clientY - rect.top) / rect.height - 0.5;
+    setRotation({
+      rx: Math.round(-ny * 22 + 8),
+      ry: Math.round(nx * 28),
+    });
+  };
+
+  const handleMouseLeave = () => {
+    if (preset !== 'orbit') {
+      setRotation(PRESET_ANGLES[preset]);
+    }
+  };
+
+  const stageLabel =
+    visual.type === 'pyramid'
+      ? '3D Hierarchy Stack'
+      : visual.type === 'comparison'
+      ? '3D Trade-Off Split'
+      : visual.type === 'cycle'
+      ? '3D Feedback Loop'
+      : visual.type === 'timeline'
+      ? '3D Execution Timeline'
+      : visual.type === 'matrix'
+      ? '3D Pillar Grid'
+      : '3D System Pipeline';
 
   return (
-    <svg
-      viewBox="0 0 760 280"
-      className="h-auto w-full select-none"
-      role="img"
-      aria-label={`Visual diagram for Day ${dayNumber}: ${visual.headline}`}
-    >
-      <defs>
-        <linearGradient id={`bg-${dayNumber}`} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#eff6ff" />
-          <stop offset="100%" stopColor="#f8fafc" />
-        </linearGradient>
-        <marker
-          id={`arrow-${dayNumber}`}
-          viewBox="0 0 10 10"
-          refX="8"
-          refY="5"
-          markerWidth="6"
-          markerHeight="6"
-          orient="auto-start-reverse"
+    <div className="space-y-3">
+      {/* Camera Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+          <Box className="h-3.5 w-3.5" />
+          {stageLabel} • Move cursor to tilt
+        </span>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { id: 'iso', label: 'Isometric 3D' },
+              { id: 'front', label: 'Front' },
+              { id: 'top', label: 'Top-Down' },
+              { id: 'orbit', label: 'Auto-Orbit' },
+            ] as const
+          ).map((btn) => (
+            <button
+              key={btn.id}
+              type="button"
+              onClick={() => selectPreset(btn.id)}
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                preset === btn.id
+                  ? 'bg-blue-600 text-white'
+                  : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+              }`}
+            >
+              {btn.id === 'orbit' && <Orbit className="h-3 w-3" />}
+              {btn.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => selectPreset('iso')}
+            className="rounded-lg border border-slate-200 p-1 text-slate-500 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-400"
+            title="Reset 3D view"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* 3D Perspective Viewport */}
+      <div
+        onMouseMove={handleMouseMove}
+        onMouseLeave={handleMouseLeave}
+        className={`relative overflow-hidden rounded-2xl border border-blue-200/80 bg-gradient-to-br from-slate-900 via-slate-900 to-blue-950 p-5 sm:p-7 dark:border-blue-900/60 ${
+          large ? 'min-h-[380px]' : 'min-h-[270px]'
+        }`}
+        style={{ perspective: '1100px' }}
+      >
+        {/* Subtle 3D blueprint grid */}
+        <div
+          className="pointer-events-none absolute inset-0 opacity-20"
+          style={{
+            backgroundImage:
+              'linear-gradient(to right, rgba(96,165,250,0.28) 1px, transparent 1px), linear-gradient(to bottom, rgba(96,165,250,0.28) 1px, transparent 1px)',
+            backgroundSize: '28px 28px',
+          }}
+        />
+
+        {/* Rotating 3D Platform */}
+        <div
+          className="relative mx-auto max-w-3xl transition-transform duration-200 ease-out"
+          style={{
+            transformStyle: 'preserve-3d',
+            transform: `rotateX(${rotation.rx}deg) rotateY(${rotation.ry}deg)`,
+          }}
         >
-          <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb" />
-        </marker>
-      </defs>
+          {/* Floating Header Plane */}
+          <div
+            className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-400/30 bg-slate-800/80 px-4 py-2.5 backdrop-blur-xs"
+            style={{ transform: 'translateZ(26px)' }}
+          >
+            <div className="flex items-center gap-2.5">
+              <span className="rounded-md bg-blue-600 px-2 py-0.5 text-[11px] font-bold text-white">
+                LVL {dayNumber}
+              </span>
+              <span className="text-sm font-bold text-white">{visual.headline}</span>
+            </div>
+            <span className="text-[11px] font-medium text-blue-300">
+              Click any 3D block to inspect
+            </span>
+          </div>
 
-      {/* Canvas */}
-      <rect
-        x="2"
-        y="2"
-        width="756"
-        height="276"
-        rx="16"
-        fill={`url(#bg-${dayNumber})`}
-        stroke="#bfdbfe"
-        strokeWidth="1.5"
-      />
-
-      {/* Top Header Strip */}
-      <rect x="20" y="18" width="94" height="24" rx="12" fill="#1d4ed8" />
-      <text
-        x="67"
-        y="34"
-        textAnchor="middle"
-        fill="#ffffff"
-        fontSize="11"
-        fontWeight="700"
-        fontFamily="Inter, sans-serif"
-      >
-        DAY {dayNumber} VISUAL
-      </text>
-      <text
-        x="128"
-        y="34"
-        fill="#0f172a"
-        fontSize="14"
-        fontWeight="700"
-        fontFamily="Inter, sans-serif"
-      >
-        {truncateLabel(visual.headline, 58)}
-      </text>
-
-      {/* Diagram Body by Type */}
-      {visual.type === 'flow' && (
-        <g>
-          {items.map((label, idx) => {
-            const x = 28 + idx * 182;
-            return (
-              <g key={idx}>
-                <rect
-                  x={x}
-                  y="78"
-                  width="152"
-                  height="96"
-                  rx="14"
-                  fill="#ffffff"
-                  stroke="#3b82f6"
-                  strokeWidth="1.5"
-                />
-                <circle cx={x + 24} cy="102" r="12" fill="#dbeafe" />
-                <text
-                  x={x + 24}
-                  y="106"
-                  textAnchor="middle"
-                  fill="#1d4ed8"
-                  fontSize="11"
-                  fontWeight="700"
+          {/* 3D Extruded Nodes Grid */}
+          <div
+            className={`grid gap-3.5 ${
+              visual.type === 'pyramid'
+                ? 'mx-auto max-w-xl grid-cols-1'
+                : visual.type === 'comparison' || visual.type === 'matrix'
+                ? 'grid-cols-1 sm:grid-cols-2'
+                : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
+            }`}
+            style={{ transformStyle: 'preserve-3d' }}
+          >
+            {items.map((label, idx) => {
+              const isSelected = selectedNode === idx;
+              const zDepth = isSelected ? 42 : 18 + (idx % 2) * 8;
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => setSelectedNode(idx)}
+                  className={`group relative rounded-xl border p-3.5 text-left transition-all duration-200 ${
+                    isSelected
+                      ? 'border-blue-400 bg-blue-600/90 text-white shadow-[0_18px_35px_rgba(37,99,235,0.45)]'
+                      : 'border-slate-700 bg-slate-800/90 text-slate-100 shadow-[0_12px_24px_rgba(2,6,23,0.6)] hover:border-blue-400/70 hover:bg-slate-800'
+                  }`}
+                  style={{
+                    transform: `translateZ(${zDepth}px)`,
+                    width:
+                      visual.type === 'pyramid'
+                        ? `${64 + idx * 12}%`
+                        : '100%',
+                    marginInline: visual.type === 'pyramid' ? 'auto' : undefined,
+                  }}
                 >
-                  0{idx + 1}
-                </text>
-                <text
-                  x={x + 14}
-                  y="136"
-                  fill="#0f172a"
-                  fontSize="12"
-                  fontWeight="600"
-                >
-                  {truncateLabel(label, 19)}
-                </text>
-                <text x={x + 14} y="156" fill="#64748b" fontSize="10">
-                  Stage {idx + 1}
-                </text>
-                {idx < 3 && (
-                  <line
-                    x1={x + 154}
-                    y1="126"
-                    x2={x + 178}
-                    y2="126"
-                    stroke="#2563eb"
-                    strokeWidth="2"
-                    markerEnd={`url(#arrow-${dayNumber})`}
+                  {/* Simulated 3D bottom extrusion edge */}
+                  <div
+                    className={`pointer-events-none absolute inset-x-1 -bottom-1.5 h-1.5 rounded-b-lg ${
+                      isSelected ? 'bg-blue-800' : 'bg-slate-950'
+                    }`}
                   />
-                )}
-              </g>
-            );
-          })}
-        </g>
-      )}
+                  <div className="flex items-center justify-between">
+                    <span
+                      className={`inline-flex h-6 w-6 items-center justify-center rounded-lg text-[11px] font-bold ${
+                        isSelected
+                          ? 'bg-white text-blue-700'
+                          : 'bg-blue-500/20 text-blue-300'
+                      }`}
+                    >
+                      0{idx + 1}
+                    </span>
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-blue-300">
+                      {visual.type === 'comparison'
+                        ? idx < 2
+                          ? 'Option A'
+                          : 'Option B'
+                        : `Node ${idx + 1}`}
+                    </span>
+                  </div>
+                  <p className="mt-2 text-xs font-semibold leading-snug sm:text-sm">
+                    {label}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
 
-      {visual.type === 'pyramid' && (
-        <g>
-          {items.map((label, idx) => {
-            const widths = [220, 340, 460, 580];
-            const w = widths[idx];
-            const x = (760 - w) / 2;
-            const y = 62 + idx * 38;
-            const fills = ['#1d4ed8', '#2563eb', '#3b82f6', '#60a5fa'];
-            return (
-              <g key={idx}>
-                <rect
-                  x={x}
-                  y={y}
-                  width={w}
-                  height="32"
-                  rx="8"
-                  fill={fills[idx]}
-                />
-                <text
-                  x="380"
-                  y={y + 20}
-                  textAnchor="middle"
-                  fill="#ffffff"
-                  fontSize="12"
-                  fontWeight="600"
-                >
-                  {idx + 1}. {truncateLabel(label, 38)}
-                </text>
-              </g>
-            );
-          })}
-        </g>
-      )}
-
-      {visual.type === 'comparison' && (
-        <g>
-          <rect
-            x="36"
-            y="68"
-            width="320"
-            height="136"
-            rx="14"
-            fill="#ffffff"
-            stroke="#94a3b8"
-            strokeWidth="1.5"
-          />
-          <rect x="36" y="68" width="320" height="32" rx="14" fill="#e2e8f0" />
-          <text x="196" y="88" textAnchor="middle" fill="#334155" fontSize="12" fontWeight="700">
-            OPTION A / BASELINE
-          </text>
-          <text x="56" y="128" fill="#0f172a" fontSize="13" fontWeight="600">
-            • {truncateLabel(items[0], 32)}
-          </text>
-          <text x="56" y="158" fill="#475569" fontSize="12">
-            • {truncateLabel(items[1], 32)}
-          </text>
-
-          <circle cx="380" cy="136" r="18" fill="#1d4ed8" />
-          <text x="380" y="140" textAnchor="middle" fill="#ffffff" fontSize="11" fontWeight="700">
-            VS
-          </text>
-
-          <rect
-            x="404"
-            y="68"
-            width="320"
-            height="136"
-            rx="14"
-            fill="#ffffff"
-            stroke="#2563eb"
-            strokeWidth="2"
-          />
-          <rect x="404" y="68" width="320" height="32" rx="14" fill="#1d4ed8" />
-          <text x="564" y="88" textAnchor="middle" fill="#ffffff" fontSize="12" fontWeight="700">
-            OPTION B / TARGET
-          </text>
-          <text x="424" y="128" fill="#0f172a" fontSize="13" fontWeight="600">
-            • {truncateLabel(items[2], 32)}
-          </text>
-          <text x="424" y="158" fill="#1e40af" fontSize="12">
-            • {truncateLabel(items[3], 32)}
-          </text>
-        </g>
-      )}
-
-      {visual.type === 'cycle' && (
-        <g>
-          <circle
-            cx="380"
-            cy="134"
-            r="68"
-            fill="none"
-            stroke="#93c5fd"
-            strokeWidth="2.5"
-            strokeDasharray="6 4"
-          />
-          <circle cx="380" cy="134" r="34" fill="#dbeafe" />
-          <text x="380" y="138" textAnchor="middle" fill="#1e3a8a" fontSize="11" fontWeight="700">
-            LOOP
-          </text>
-          {[
-            { x: 305, y: 58 },
-            { x: 485, y: 112 },
-            { x: 305, y: 170 },
-            { x: 125, y: 112 },
-          ].map((pos, idx) => (
-            <g key={idx}>
-              <rect
-                x={pos.x}
-                y={pos.y}
-                width="150"
-                height="40"
-                rx="10"
-                fill="#ffffff"
-                stroke="#2563eb"
-                strokeWidth="1.5"
-              />
-              <text
-                x={pos.x + 75}
-                y={pos.y + 24}
-                textAnchor="middle"
-                fill="#0f172a"
-                fontSize="11"
-                fontWeight="600"
-              >
-                {idx + 1}. {truncateLabel(items[idx], 18)}
-              </text>
-            </g>
-          ))}
-        </g>
-      )}
-
-      {visual.type === 'matrix' && (
-        <g>
-          {[
-            { x: 60, y: 64, bg: '#ffffff', stroke: '#3b82f6' },
-            { x: 390, y: 64, bg: '#eff6ff', stroke: '#1d4ed8' },
-            { x: 60, y: 140, bg: '#f8fafc', stroke: '#94a3b8' },
-            { x: 390, y: 140, bg: '#ffffff', stroke: '#3b82f6' },
-          ].map((box, idx) => (
-            <g key={idx}>
-              <rect
-                x={box.x}
-                y={box.y}
-                width="310"
-                height="64"
-                rx="12"
-                fill={box.bg}
-                stroke={box.stroke}
-                strokeWidth="1.5"
-              />
-              <text x={box.x + 16} y={box.y + 26} fill="#1d4ed8" fontSize="10" fontWeight="700">
-                PILLAR 0{idx + 1}
-              </text>
-              <text x={box.x + 16} y={box.y + 46} fill="#0f172a" fontSize="13" fontWeight="600">
-                {truncateLabel(items[idx], 34)}
-              </text>
-            </g>
-          ))}
-        </g>
-      )}
-
-      {visual.type === 'timeline' && (
-        <g>
-          <line x1="80" y1="132" x2="680" y2="132" stroke="#93c5fd" strokeWidth="4" strokeLinecap="round" />
-          {items.map((label, idx) => {
-            const cx = 110 + idx * 180;
-            return (
-              <g key={idx}>
-                <circle cx={cx} cy="132" r="14" fill="#1d4ed8" />
-                <text x={cx} y="136" textAnchor="middle" fill="#ffffff" fontSize="11" fontWeight="700">
-                  T{idx + 1}
-                </text>
-                <rect
-                  x={cx - 72}
-                  y={idx % 2 === 0 ? 64 : 158}
-                  width="144"
-                  height="44"
-                  rx="10"
-                  fill="#ffffff"
-                  stroke="#3b82f6"
-                  strokeWidth="1.5"
-                />
-                <text
-                  x={cx}
-                  y={idx % 2 === 0 ? 90 : 184}
-                  textAnchor="middle"
-                  fill="#0f172a"
-                  fontSize="11"
-                  fontWeight="600"
-                >
-                  {truncateLabel(label, 19)}
-                </text>
-              </g>
-            );
-          })}
-        </g>
-      )}
-
-      {/* Bottom Takeaway Bar */}
-      <rect x="20" y="224" width="720" height="38" rx="10" fill="#0f172a" />
-      <text x="36" y="247" fill="#93c5fd" fontSize="11" fontWeight="700">
-        KEY TAKEAWAY:
-      </text>
-      <text x="136" y="247" fill="#ffffff" fontSize="11" fontWeight="500">
-        {truncateLabel(visual.takeaway, 82)}
-      </text>
-    </svg>
+          {/* Floating Key Takeaway Base Plane */}
+          <div
+            className="mt-5 rounded-xl border border-emerald-400/30 bg-slate-950/85 px-4 py-2.5 text-xs text-slate-200"
+            style={{ transform: 'translateZ(12px)' }}
+          >
+            <span className="font-bold text-emerald-400">
+              ACTIVE FOCUS (Node 0{selectedNode + 1}: {items[selectedNode]}):{' '}
+            </span>
+            <span>{visual.takeaway}</span>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 };
 
@@ -355,73 +252,42 @@ export const DayVisualCard: React.FC<DayVisualCardProps> = ({
   compact = false,
 }) => {
   const [expanded, setExpanded] = useState(false);
-  const svgContainerRef = useRef<HTMLDivElement | null>(null);
-
-  const handleDownloadSvg = () => {
-    const svgEl = svgContainerRef.current?.querySelector('svg');
-    if (!svgEl) return;
-    const serializer = new XMLSerializer();
-    const source = serializer.serializeToString(svgEl);
-    const blob = new Blob([source], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `skillrise-day-${dayNumber}-visual.svg`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
 
   return (
     <>
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Eye className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-            <div>
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                Visual Concept Diagram — Day {dayNumber}
-              </h3>
-              {!compact && (
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {visual.subtitle}
-                </p>
-              )}
-            </div>
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+              Interactive 3D Concept Model — Level {dayNumber}
+            </h3>
+            {!compact && (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {visual.subtitle}
+              </p>
+            )}
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleDownloadSvg}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-              title="Download diagram as SVG"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Save
-            </button>
-            <button
-              type="button"
-              onClick={() => setExpanded(true)}
-              className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
-            >
-              <Maximize2 className="h-3.5 w-3.5" />
-              Expand
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setExpanded(true)}
+            className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
+          >
+            <Maximize2 className="h-3.5 w-3.5" />
+            Expand 3D
+          </button>
         </div>
 
-        <div ref={svgContainerRef} className="overflow-hidden rounded-xl">
-          <DiagramSvg dayNumber={dayNumber} visual={visual} />
-        </div>
+        <Interactive3DStage dayNumber={dayNumber} visual={visual} />
       </div>
 
       {expanded && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/75 p-4 backdrop-blur-xs">
           <div className="w-full max-w-4xl rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
             <div className="mb-4 flex items-center justify-between">
               <div>
                 <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-                  Day {dayNumber}: {visual.headline}
+                  Level {dayNumber}: {visual.headline}
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {visual.subtitle}
@@ -431,12 +297,12 @@ export const DayVisualCard: React.FC<DayVisualCardProps> = ({
                 type="button"
                 onClick={() => setExpanded(false)}
                 className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-                aria-label="Close visual"
+                aria-label="Close 3D model"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <DiagramSvg dayNumber={dayNumber} visual={visual} />
+            <Interactive3DStage dayNumber={dayNumber} visual={visual} large />
           </div>
         </div>
       )}

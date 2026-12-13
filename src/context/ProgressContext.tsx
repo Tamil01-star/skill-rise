@@ -158,6 +158,21 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const toggleActivityCompleted = useCallback(
     (dayNumber: number, activityId: ActivityId, forced?: boolean) => {
+      const currentDayState = state.days[dayNumber];
+      let shouldAdvance = false;
+      if (currentDayState) {
+        const curr = currentDayState.activities[activityId];
+        const nextCompleted = forced !== undefined ? forced : !curr.completed;
+        const simActivities = {
+          ...currentDayState.activities,
+          [activityId]: { ...curr, completed: nextCompleted },
+        };
+        const allSixDone = DAILY_ACTIVITIES.every((a) => simActivities[a.id].completed);
+        if (allSixDone && Boolean(currentDayState.selfEvaluation) && dayNumber < TOTAL_DAYS) {
+          shouldAdvance = true;
+        }
+      }
+
       setState((prev) => {
         const day = prev.days[dayNumber];
         if (!day) return prev;
@@ -203,8 +218,15 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           days: nextDays,
         };
       });
+
+      if (shouldAdvance) {
+        window.setTimeout(() => {
+          setSelectedDay(dayNumber + 1);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }, 900);
+      }
     },
-    []
+    [state.days]
   );
 
   const revealHint = useCallback((dayNumber: number, section: 'speaking' | 'speechContent' | 'softSkills') => {
@@ -313,7 +335,19 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const submitSelfEvaluation = useCallback(
     (dayNumber: number, result: SelfEvaluationResult) => {
-      let unlockedNext = false;
+      const currentDayObj = state.days[dayNumber];
+      const otherFiveDoneNow = currentDayObj
+        ? DAILY_ACTIVITIES.filter((a) => a.id !== 'selfEvaluation').every(
+            (a) => currentDayObj.activities[a.id].completed
+          )
+        : false;
+      const willCompleteDay = otherFiveDoneNow && result.completedAllSix;
+      const unlockedNext = Boolean(
+        willCompleteDay &&
+          dayNumber < TOTAL_DAYS &&
+          (!state.days[dayNumber + 1] || !state.days[dayNumber + 1].unlocked)
+      );
+
       setState((prev) => {
         const day = prev.days[dayNumber];
         if (!day) return prev;
@@ -364,7 +398,6 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             const nextDay = nextDays[dayNumber + 1];
             if (nextDay && !nextDay.unlocked) {
               nextDays[dayNumber + 1] = { ...nextDay, unlocked: true };
-              unlockedNext = true;
             }
             if (prev.currentDay === dayNumber) {
               nextCurrentDay = dayNumber + 1;
@@ -379,9 +412,17 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           streak: nextStreak,
         };
       });
+
+      if (willCompleteDay && dayNumber < TOTAL_DAYS) {
+        window.setTimeout(() => {
+          setSelectedDay(dayNumber + 1);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }, 1100);
+      }
+
       return { unlockedNext };
     },
-    []
+    [state.days]
   );
 
   const incrementSpeakingSession = useCallback(() => {

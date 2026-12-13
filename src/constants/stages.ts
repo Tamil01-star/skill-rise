@@ -5,7 +5,7 @@ export const STAGES: StageInfo[] = [
   {
     stage: 1,
     title: 'Stage 1: Engineering Foundations',
-    level: 'Beginner',
+    level: 'Medium',
     focus: 'Technical self-introductions, standups, bug reports & code clarity.',
     startDay: 1,
     endDay: 10,
@@ -13,15 +13,15 @@ export const STAGES: StageInfo[] = [
   {
     stage: 2,
     title: 'Stage 2: Daily Engineering Flow',
-    level: 'Beginner+',
-    focus: 'Code review etiquette, status updates & explaining technical work simply.',
+    level: 'Medium+',
+    focus: 'Code review etiquette, status updates & API contract alignment.',
     startDay: 11,
     endDay: 20,
   },
   {
     stage: 3,
     title: 'Stage 3: Architecture & Storytelling',
-    level: 'Easy',
+    level: 'Upper Medium',
     focus: 'System walkthroughs, data flows, demos & technical storytelling.',
     startDay: 21,
     endDay: 30,
@@ -29,7 +29,7 @@ export const STAGES: StageInfo[] = [
   {
     stage: 4,
     title: 'Stage 4: Technical Trade-Offs & Defense',
-    level: 'Easy+',
+    level: 'Intermediate-Advanced',
     focus: 'Defending design choices, trade-off analysis & RFC proposals.',
     startDay: 31,
     endDay: 40,
@@ -37,7 +37,7 @@ export const STAGES: StageInfo[] = [
   {
     stage: 5,
     title: 'Stage 5: Engineering Demos & Discussions',
-    level: 'Intermediate',
+    level: 'Advanced',
     focus: 'Architecture reviews, live demos, Q&A & technical group discussions.',
     startDay: 41,
     endDay: 50,
@@ -45,7 +45,7 @@ export const STAGES: StageInfo[] = [
   {
     stage: 6,
     title: 'Stage 6: Engineering Leadership',
-    level: 'Intermediate+',
+    level: 'Advanced',
     focus: 'Sprint planning, blameless postmortems, mentoring & tech debt alignment.',
     startDay: 51,
     endDay: 60,
@@ -53,7 +53,7 @@ export const STAGES: StageInfo[] = [
   {
     stage: 7,
     title: 'Stage 7: Executive & Stakeholder Fluency',
-    level: 'Upper Intermediate',
+    level: 'Advanced+',
     focus: 'BLUF briefings, metrics storytelling, cross-functional syncs & pitches.',
     startDay: 61,
     endDay: 70,
@@ -61,7 +61,7 @@ export const STAGES: StageInfo[] = [
   {
     stage: 8,
     title: 'Stage 8: Tech Interviews & Escalations',
-    level: 'Advanced',
+    level: 'Advanced+',
     focus: 'System design think-aloud, engineering STAR, outages & offer negotiation.',
     startDay: 71,
     endDay: 80,
@@ -69,7 +69,7 @@ export const STAGES: StageInfo[] = [
   {
     stage: 9,
     title: 'Stage 9: Principal Debate & Strategy',
-    level: 'Advanced+',
+    level: 'Principal',
     focus: 'RFC disputes, enterprise negotiation, crisis updates & AI ethics.',
     startDay: 81,
     endDay: 90,
