@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { DAILY_ACTIVITIES, TOTAL_DAYS } from '../constants/stages';
-import { createEmptyDayProgress, localStorageAdapter } from '../services/storage';
+import { createEmptyDayProgress, localStorageAdapter, neonApiAdapter } from '../services/storage';
 import type {
   ActivityId,
   AppSettings,
@@ -20,6 +20,7 @@ interface ActiveTimer {
 
 interface ProgressContextValue {
   state: UserProgressState;
+  dbSyncStatus: 'syncing' | 'synced' | 'offline';
   activePage: PageId;
   setActivePage: (page: PageId) => void;
   selectedDay: number;
@@ -60,14 +61,55 @@ function getYesterdayDateString(): string {
 
 export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, setState] = useState<UserProgressState>(() => localStorageAdapter.load());
+  const [dbSyncStatus, setDbSyncStatus] = useState<'syncing' | 'synced' | 'offline'>('syncing');
   const [activePage, setActivePage] = useState<PageId>('dashboard');
   const [selectedDay, setSelectedDay] = useState<number>(() => localStorageAdapter.load().currentDay);
   const [activeTimer, setActiveTimer] = useState<ActiveTimer | null>(null);
   const timerRef = useRef<number | null>(null);
+  const neonHydratedRef = useRef(false);
 
-  // Persist state on every change
+  // Initial load & hydration from Neon PostgreSQL
+  useEffect(() => {
+    let cancelled = false;
+    neonApiAdapter.loadFromNeon().then(async (res) => {
+      if (cancelled) return;
+      if (!res.reachable) {
+        neonHydratedRef.current = true;
+        setDbSyncStatus('offline');
+        return;
+      }
+      if (res.found && res.state) {
+        setState(res.state);
+        setSelectedDay(res.state.currentDay);
+        localStorageAdapter.save(res.state);
+        neonHydratedRef.current = true;
+        setDbSyncStatus('synced');
+      } else {
+        const local = localStorageAdapter.load();
+        const ok = await neonApiAdapter.saveToNeon(local);
+        if (!cancelled) {
+          neonHydratedRef.current = true;
+          setDbSyncStatus(ok ? 'synced' : 'offline');
+        }
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Persist state to localStorage immediately & debounce sync to Neon PostgreSQL
   useEffect(() => {
     localStorageAdapter.save(state);
+    if (!neonHydratedRef.current) return;
+
+    const timeoutId = window.setTimeout(async () => {
+      setDbSyncStatus('syncing');
+      const ok = await neonApiAdapter.saveToNeon(state);
+      setDbSyncStatus(ok ? 'synced' : 'offline');
+    }, 800);
+
+    return () => window.clearTimeout(timeoutId);
   }, [state]);
 
   // Sync dark/light mode class
@@ -478,6 +520,7 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setState(fresh);
     setSelectedDay(1);
     setActivePage('dashboard');
+    void neonApiAdapter.clearNeon().then(() => neonApiAdapter.saveToNeon(fresh));
   }, []);
 
   const exportProgressJson = useCallback(() => {
@@ -502,6 +545,7 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     <ProgressContext.Provider
       value={{
         state,
+        dbSyncStatus,
         activePage,
         setActivePage,
         selectedDay,

@@ -197,3 +197,57 @@ export const localStorageAdapter: StorageAdapter = {
     return normalized;
   },
 };
+
+export const NEON_DEFAULT_USER_ID = 'default-learner';
+
+export const neonApiAdapter = {
+  async loadFromNeon(userId = NEON_DEFAULT_USER_ID): Promise<{
+    reachable: boolean;
+    found: boolean;
+    state?: UserProgressState;
+  }> {
+    try {
+      const res = await fetch(`/api/progress/${encodeURIComponent(userId)}`);
+      if (res.status === 404) {
+        return { reachable: true, found: false };
+      }
+      if (!res.ok) {
+        return { reachable: false, found: false };
+      }
+      const data = (await res.json()) as { found: boolean; state?: Partial<UserProgressState> };
+      if (data.found && data.state) {
+        return { reachable: true, found: true, state: normalizeState(data.state) };
+      }
+      return { reachable: true, found: false };
+    } catch {
+      return { reachable: false, found: false };
+    }
+  },
+
+  async saveToNeon(
+    state: UserProgressState,
+    userId = NEON_DEFAULT_USER_ID
+  ): Promise<boolean> {
+    try {
+      const res = await fetch(`/api/progress/${encodeURIComponent(userId)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ state }),
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  },
+
+  async clearNeon(userId = NEON_DEFAULT_USER_ID): Promise<boolean> {
+    try {
+      const res = await fetch(`/api/progress/${encodeURIComponent(userId)}`, {
+        method: 'DELETE',
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  },
+};

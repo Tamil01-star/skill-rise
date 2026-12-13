@@ -42,7 +42,7 @@ interface SidebarProps {
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) => {
-  const { activePage, setActivePage, state } = useProgress();
+  const { activePage, setActivePage, state, dbSyncStatus } = useProgress();
 
   const completedDays = Object.values(state.days).filter((d) => d.completed).length;
 
@@ -122,6 +122,24 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
         <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
           {completedDays}/100 levels cleared
         </p>
+        <div className="mt-2 flex items-center gap-1.5 text-[10px] font-semibold">
+          <span
+            className={`h-2 w-2 rounded-full ${
+              dbSyncStatus === 'synced'
+                ? 'bg-emerald-500'
+                : dbSyncStatus === 'syncing'
+                ? 'bg-amber-500'
+                : 'bg-slate-400'
+            }`}
+          />
+          <span className="text-slate-500 dark:text-slate-400">
+            {dbSyncStatus === 'synced'
+              ? 'Neon DB Synced'
+              : dbSyncStatus === 'syncing'
+              ? 'Syncing to Neon...'
+              : 'Local Storage Mode'}
+          </span>
+        </div>
       </div>
     </div>
   );
