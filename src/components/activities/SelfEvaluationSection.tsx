@@ -10,13 +10,13 @@ interface SelfEvaluationSectionProps {
 }
 
 const RATING_FIELDS: { key: keyof EvaluationRatings; label: string }[] = [
-  { key: 'confidence', label: 'Speaking Confidence' },
-  { key: 'fluency', label: 'Speaking Fluency' },
-  { key: 'grammar', label: 'Grammar' },
-  { key: 'vocabulary', label: 'Vocabulary Usage' },
-  { key: 'pronunciation', label: 'Pronunciation' },
-  { key: 'clarity', label: 'Clarity of Communication' },
-  { key: 'softSkills', label: 'Soft Skills Performance' },
+  { key: 'confidence', label: 'Executive Presence & Confidence' },
+  { key: 'fluency', label: 'Speaking Fluency & Pacing' },
+  { key: 'grammar', label: 'Technical Clarity & Precision' },
+  { key: 'vocabulary', label: 'Engineering Vocabulary Usage' },
+  { key: 'pronunciation', label: 'Pronunciation & Enunciation' },
+  { key: 'clarity', label: 'Conciseness (BLUF Structure)' },
+  { key: 'softSkills', label: 'Soft Skills & Trade-Off Reasoning' },
 ];
 
 export const SelfEvaluationSection: React.FC<SelfEvaluationSectionProps> = ({

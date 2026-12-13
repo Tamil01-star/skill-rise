@@ -1,29 +1,58 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Mic, Square, Trash2, AlertCircle } from 'lucide-react';
 import { formatDuration } from './ActivityTimerCard';
+import { LiveSpeechAnalyzer } from './LiveSpeechAnalyzer';
 
 interface AudioRecorderPanelProps {
   onRecordingSaved?: () => void;
+  targetWords?: string[];
+}
+
+interface SpeechRecognitionLike {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((event: { results: ArrayLike<{ 0: { transcript: string }; isFinal: boolean }> }) => void) | null;
+  onerror: (() => void) | null;
+  start: () => void;
+  stop: () => void;
 }
 
 export const AudioRecorderPanel: React.FC<AudioRecorderPanelProps> = ({
   onRecordingSaved,
+  targetWords = [],
 }) => {
   const [recording, setRecording] = useState(false);
   const [stopwatchSeconds, setStopwatchSeconds] = useState(0);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [transcript, setTranscript] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const intervalRef = useRef<number | null>(null);
+
+  const speechRecCtor =
+    typeof window !== 'undefined'
+      ? ((window as unknown as { SpeechRecognition?: new () => SpeechRecognitionLike; webkitSpeechRecognition?: new () => SpeechRecognitionLike }).SpeechRecognition ??
+         (window as unknown as { webkitSpeechRecognition?: new () => SpeechRecognitionLike }).webkitSpeechRecognition)
+      : undefined;
+  const recognitionSupported = Boolean(speechRecCtor);
 
   useEffect(() => {
     return () => {
       if (intervalRef.current) window.clearInterval(intervalRef.current);
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((t) => t.stop());
+      }
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.stop();
+        } catch {
+          // ignore
+        }
       }
       if (audioUrl) {
         URL.revokeObjectURL(audioUrl);
@@ -44,6 +73,7 @@ export const AudioRecorderPanel: React.FC<AudioRecorderPanelProps> = ({
       const recorder = new MediaRecorder(stream);
       mediaRecorderRef.current = recorder;
       chunksRef.current = [];
+      setTranscript('');
 
       recorder.ondataavailable = (e) => {
         if (e.data.size > 0) chunksRef.current.push(e.data);
@@ -60,6 +90,29 @@ export const AudioRecorderPanel: React.FC<AudioRecorderPanelProps> = ({
         streamRef.current = null;
         onRecordingSaved?.();
       };
+
+      if (speechRecCtor) {
+        try {
+          const rec = new speechRecCtor();
+          rec.continuous = true;
+          rec.interimResults = true;
+          rec.lang = 'en-US';
+          rec.onresult = (event) => {
+            let full = '';
+            for (let i = 0; i < event.results.length; i++) {
+              full += event.results[i][0].transcript + ' ';
+            }
+            setTranscript(full);
+          };
+          rec.onerror = () => {
+            // Keep recording even if speech recognition hits a transient issue
+          };
+          rec.start();
+          recognitionRef.current = rec;
+        } catch {
+          recognitionRef.current = null;
+        }
+      }
 
       recorder.start();
       setStopwatchSeconds(0);
@@ -79,6 +132,14 @@ export const AudioRecorderPanel: React.FC<AudioRecorderPanelProps> = ({
       window.clearInterval(intervalRef.current);
       intervalRef.current = null;
     }
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // ignore
+      }
+      recognitionRef.current = null;
+    }
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       mediaRecorderRef.current.stop();
     }
@@ -90,6 +151,7 @@ export const AudioRecorderPanel: React.FC<AudioRecorderPanelProps> = ({
       URL.revokeObjectURL(audioUrl);
     }
     setAudioUrl(null);
+    setTranscript('');
     setStopwatchSeconds(0);
   };
 
@@ -98,7 +160,7 @@ export const AudioRecorderPanel: React.FC<AudioRecorderPanelProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-sm font-semibold text-slate-900 dark:text-white">
-            Local Voice Recorder &amp; Stopwatch
+            Local Voice Recorder, Stopwatch &amp; Fluency Analyzer
           </p>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Stored only in your browser session for self-review — never uploaded.
@@ -150,6 +212,15 @@ export const AudioRecorderPanel: React.FC<AudioRecorderPanelProps> = ({
             Delete
           </button>
         </div>
+      )}
+
+      {(recording || transcript) && (
+        <LiveSpeechAnalyzer
+          transcript={transcript}
+          elapsedSeconds={stopwatchSeconds}
+          targetWords={targetWords}
+          recognitionSupported={recognitionSupported}
+        />
       )}
     </div>
   );

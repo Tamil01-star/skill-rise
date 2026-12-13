@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Mic } from 'lucide-react';
+import { DayVisualCard } from '../components/DayVisualCard';
 import { SpeakingSection } from '../components/activities/SpeakingSection';
 import { useProgress } from '../context/ProgressContext';
 import { CURRICULUM, getDayCurriculum } from '../data/curriculum';
@@ -42,8 +43,14 @@ export const SpeakingPracticePage: React.FC = () => {
         </div>
       </div>
 
+      <DayVisualCard dayNumber={dayNum} visual={curriculum.visual} compact />
+
       <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-        <SpeakingSection dayNumber={dayNum} speaking={curriculum.speaking} />
+        <SpeakingSection
+          dayNumber={dayNum}
+          speaking={curriculum.speaking}
+          targetWords={curriculum.vocabulary.map((v) => v.word)}
+        />
       </div>
     </div>
   );

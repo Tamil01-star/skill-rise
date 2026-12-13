@@ -19,6 +19,22 @@ export interface StageInfo {
   endDay: number;
 }
 
+export type VisualDiagramType =
+  | 'flow'
+  | 'pyramid'
+  | 'comparison'
+  | 'cycle'
+  | 'matrix'
+  | 'timeline';
+
+export interface DayVisual {
+  type: VisualDiagramType;
+  headline: string;
+  subtitle: string;
+  elements: string[]; // 3-5 concise visual labels for nodes/steps/quadrants
+  takeaway: string;
+}
+
 export interface VocabWord {
   id: string;
   word: string;
@@ -37,7 +53,7 @@ export interface ListeningQuestion {
 export interface ListeningActivity {
   topic: string;
   objective: string;
-  sourceName: 'BBC Learning English' | 'VOA Learning English';
+  sourceName: string;
   sourceUrl: string;
   resourceGuide: string;
   questions: [ListeningQuestion, ListeningQuestion, ListeningQuestion];
@@ -71,8 +87,16 @@ export interface SpeechContentStructure {
   conclusion: string;
 }
 
+export type SpeechTemplateId =
+  | 'standard'
+  | 'bluf'
+  | 'star'
+  | 'rfc'
+  | 'postmortem';
+
 export interface SpeechContentTask {
   prompt: string;
+  recommendedTemplate?: SpeechTemplateId;
   suggestedStructure: SpeechContentStructure;
   sampleSpeech: string;
 }
@@ -113,6 +137,7 @@ export interface DayCurriculum {
   title: string;
   speakingObjective: string;
   speakingDurationMinutes: number;
+  visual: DayVisual;
   vocabulary: [VocabWord, VocabWord, VocabWord, VocabWord, VocabWord];
   listening: ListeningActivity;
   speaking: SpeakingChallenge;

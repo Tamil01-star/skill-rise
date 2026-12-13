@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { Check, Copy, Eye, Lightbulb, Save, Sparkles, Trash2 } from 'lucide-react';
+import { Check, Copy, Eye, LayoutTemplate, Lightbulb, Save, Sparkles, Trash2 } from 'lucide-react';
 import { useProgress } from '../../context/ProgressContext';
-import type { SpeechContentTask } from '../../types/curriculum';
+import type { SpeechContentTask, SpeechTemplateId } from '../../types/curriculum';
 import type { SpeechDraft } from '../../types/progress';
 import { ConfirmDialog } from '../ConfirmDialog';
 
@@ -10,14 +10,76 @@ interface SpeechContentSectionProps {
   speechContent: SpeechContentTask;
 }
 
-const FIELDS: { key: keyof Omit<SpeechDraft, 'updatedAt'>; label: string; placeholder: string }[] = [
-  { key: 'introduction', label: 'Introduction', placeholder: 'Write your opening hook and topic intro...' },
-  { key: 'mainPoint1', label: 'Main Point 1', placeholder: 'Write your first key idea...' },
-  { key: 'mainPoint2', label: 'Main Point 2', placeholder: 'Write your second key idea...' },
-  { key: 'mainPoint3', label: 'Main Point 3', placeholder: 'Write your third key idea...' },
-  { key: 'example', label: 'Real-life Example', placeholder: 'Add a personal or real-world example...' },
-  { key: 'conclusion', label: 'Conclusion', placeholder: 'Write your closing takeaway...' },
-];
+type DraftFieldKey = keyof Omit<SpeechDraft, 'updatedAt'>;
+
+interface TemplateMeta {
+  id: SpeechTemplateId;
+  name: string;
+  fields: { key: DraftFieldKey; label: string; placeholder: string }[];
+}
+
+const TEMPLATES: Record<SpeechTemplateId, TemplateMeta> = {
+  standard: {
+    id: 'standard',
+    name: 'Standard 6-Part',
+    fields: [
+      { key: 'introduction', label: 'Introduction', placeholder: 'Write your opening hook and context...' },
+      { key: 'mainPoint1', label: 'Main Point 1', placeholder: 'Write your first key technical or career point...' },
+      { key: 'mainPoint2', label: 'Main Point 2', placeholder: 'Write your second key point...' },
+      { key: 'mainPoint3', label: 'Main Point 3', placeholder: 'Write your third key point...' },
+      { key: 'example', label: 'Real-life Engineering Example', placeholder: 'Add a concrete system, project, or team example...' },
+      { key: 'conclusion', label: 'Conclusion', placeholder: 'Write your closing takeaway or call to action...' },
+    ],
+  },
+  bluf: {
+    id: 'bluf',
+    name: 'BLUF (Executive Brief)',
+    fields: [
+      { key: 'introduction', label: 'Bottom Line Up Front (BLUF)', placeholder: 'State your core recommendation or conclusion in 1-2 sentences...' },
+      { key: 'mainPoint1', label: 'Key Insight / Metric 1', placeholder: 'Supporting data, latency, cost, or user impact...' },
+      { key: 'mainPoint2', label: 'Key Insight / Metric 2', placeholder: 'Second critical engineering or business factor...' },
+      { key: 'mainPoint3', label: 'Risk & Mitigation', placeholder: 'Top risk and how you mitigate it...' },
+      { key: 'example', label: 'Proof / Pilot Evidence', placeholder: 'Benchmark, prototype, or past sprint evidence...' },
+      { key: 'conclusion', label: 'Decision / Next Step Ask', placeholder: 'Exact approval, timeline, or owner needed today...' },
+    ],
+  },
+  star: {
+    id: 'star',
+    name: 'STAR (Tech Behavioral)',
+    fields: [
+      { key: 'introduction', label: 'Situation (Context & Scale)', placeholder: 'Team size, system context, and stakes...' },
+      { key: 'mainPoint1', label: 'Task (Your Ownership)', placeholder: 'What you specifically owned or were accountable for...' },
+      { key: 'mainPoint2', label: 'Action 1 (Technical Step)', placeholder: 'First concrete step YOU took (use "I")...' },
+      { key: 'mainPoint3', label: 'Action 2 (Collaboration / Trade-off)', placeholder: 'How you aligned teammates or handled trade-offs...' },
+      { key: 'example', label: 'Result (Quantified Outcome)', placeholder: 'Measurable impact: % faster, hours saved, bugs reduced...' },
+      { key: 'conclusion', label: 'Reflection / Lesson Learned', placeholder: 'What you would repeat or improve next time...' },
+    ],
+  },
+  rfc: {
+    id: 'rfc',
+    name: 'RFC / Design Proposal',
+    fields: [
+      { key: 'introduction', label: 'Problem & Constraints', placeholder: 'What is broken today and what constraints apply?' },
+      { key: 'mainPoint1', label: 'Proposed Architecture / Solution', placeholder: 'High-level design and data flow...' },
+      { key: 'mainPoint2', label: 'Alternatives Considered', placeholder: 'Option B you rejected and why...' },
+      { key: 'mainPoint3', label: 'Trade-offs (Cost / Latency / Complexity)', placeholder: 'What you gain vs. what you give up...' },
+      { key: 'example', label: 'Rollout & Observability Plan', placeholder: 'Feature flags, metrics, and rollback strategy...' },
+      { key: 'conclusion', label: 'Open Questions & Sign-Off', placeholder: 'Feedback requested from reviewers...' },
+    ],
+  },
+  postmortem: {
+    id: 'postmortem',
+    name: 'Blameless Postmortem',
+    fields: [
+      { key: 'introduction', label: 'Incident Summary & Impact', placeholder: 'Duration, affected users/services, and severity...' },
+      { key: 'mainPoint1', label: 'Detection & Timeline', placeholder: 'How it was detected and key recovery milestones...' },
+      { key: 'mainPoint2', label: 'Root Cause Analysis (5 Whys)', placeholder: 'Systemic cause—never blame individuals...' },
+      { key: 'mainPoint3', label: 'What Worked Well', placeholder: 'Alerts, runbooks, or calm team handoffs that helped...' },
+      { key: 'example', label: 'Immediate Remediation', placeholder: 'Hotfix or rollback applied...' },
+      { key: 'conclusion', label: 'Preventive Action Items', placeholder: 'Concrete tests, monitors, or guardrails with owners...' },
+    ],
+  },
+};
 
 export const SpeechContentSection: React.FC<SpeechContentSectionProps> = ({
   dayNumber,
@@ -28,12 +90,18 @@ export const SpeechContentSection: React.FC<SpeechContentSectionProps> = ({
   const draft = dp.speechDraft;
   const hintsRevealed = dp.hintsRevealed.speechContent;
 
+  const [templateId, setTemplateId] = useState<SpeechTemplateId>(
+    speechContent.recommendedTemplate ?? 'standard'
+  );
   const [savedNotice, setSavedNotice] = useState(false);
   const [copiedNotice, setCopiedNotice] = useState(false);
   const [showSample, setShowSample] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
 
-  const combinedText = FIELDS.map((f) => draft[f.key].trim())
+  const activeTemplate = TEMPLATES[templateId];
+
+  const combinedText = activeTemplate.fields
+    .map((f) => draft[f.key].trim())
     .filter(Boolean)
     .join('\n\n');
 
@@ -43,7 +111,7 @@ export const SpeechContentSection: React.FC<SpeechContentSectionProps> = ({
 
   const hasAttemptedDraft = wordCount >= 12;
 
-  const handleFieldChange = (key: keyof Omit<SpeechDraft, 'updatedAt'>, value: string) => {
+  const handleFieldChange = (key: DraftFieldKey, value: string) => {
     saveSpeechDraft(dayNumber, {
       ...draft,
       [key]: value,
@@ -70,10 +138,28 @@ export const SpeechContentSection: React.FC<SpeechContentSectionProps> = ({
   return (
     <div className="space-y-4">
       <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-700 dark:bg-slate-800/50">
-        <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
-          <span className="font-semibold text-blue-700 dark:text-blue-400">Task:</span>{' '}
-          {speechContent.prompt}
-        </p>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
+            <span className="font-semibold text-blue-700 dark:text-blue-400">Task:</span>{' '}
+            {speechContent.prompt}
+          </p>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <LayoutTemplate className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+            <select
+              value={templateId}
+              onChange={(e) => setTemplateId(e.target.value as SpeechTemplateId)}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-blue-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200"
+              aria-label="Select engineering speech template"
+            >
+              {Object.values(TEMPLATES).map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -130,10 +216,10 @@ export const SpeechContentSection: React.FC<SpeechContentSectionProps> = ({
         <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-4 dark:border-blue-900/50 dark:bg-blue-950/20">
           <div className="mb-2.5 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">
             <Lightbulb className="h-4 w-4" />
-            Suggested Speech Structure
+            Suggested Structure
           </div>
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            {FIELDS.map((f) => (
+            {TEMPLATES.standard.fields.map((f) => (
               <div
                 key={f.key}
                 className="rounded-lg bg-white p-2.5 text-xs text-slate-700 shadow-2xs dark:bg-slate-900 dark:text-slate-300"
@@ -148,7 +234,7 @@ export const SpeechContentSection: React.FC<SpeechContentSectionProps> = ({
 
       {/* 6 Editable Text Areas */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {FIELDS.map((f) => (
+        {activeTemplate.fields.map((f) => (
           <div key={f.key} className="space-y-1.5">
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
               {f.label}

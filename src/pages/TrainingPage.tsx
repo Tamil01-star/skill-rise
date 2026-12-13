@@ -1,6 +1,7 @@
 import React from 'react';
 import { CheckCircle2, ChevronLeft, ChevronRight, Lock } from 'lucide-react';
 import { ActivityTimerCard } from '../components/ActivityTimerCard';
+import { DayVisualCard } from '../components/DayVisualCard';
 import { ListeningSection } from '../components/activities/ListeningSection';
 import { SelfEvaluationSection } from '../components/activities/SelfEvaluationSection';
 import { SoftSkillsSection } from '../components/activities/SoftSkillsSection';
@@ -96,6 +97,9 @@ export const TrainingPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Visual Learning Diagram for Today's Topic */}
+      <DayVisualCard dayNumber={selectedDay} visual={curriculum.visual} />
+
       {/* 1. Vocabulary Training - 5 min */}
       <ActivityTimerCard dayNumber={selectedDay} config={DAILY_ACTIVITIES[0]}>
         <VocabularySection words={curriculum.vocabulary} />
@@ -108,7 +112,11 @@ export const TrainingPage: React.FC = () => {
 
       {/* 3. Speaking Challenge - 15 min */}
       <ActivityTimerCard dayNumber={selectedDay} config={DAILY_ACTIVITIES[2]}>
-        <SpeakingSection dayNumber={selectedDay} speaking={curriculum.speaking} />
+        <SpeakingSection
+          dayNumber={selectedDay}
+          speaking={curriculum.speaking}
+          targetWords={curriculum.vocabulary.map((v) => v.word)}
+        />
       </ActivityTimerCard>
 
       {/* 4. Speech Content Creation - 10 min */}
