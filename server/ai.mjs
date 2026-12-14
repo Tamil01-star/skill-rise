@@ -63,7 +63,7 @@ function analyzeTextMetrics(text, durationSeconds = 60) {
   if (/\bmore\s+better\b|\bmore\s+faster\b/i.test(clean)) {
     grammarNotes.push('Avoid double comparatives ("better" or "faster", not "more better").');
   }
-  if (wordCount > 15 && sentenceCount === 1) {
+  if (wordCount > 32 && sentenceCount === 1) {
     grammarNotes.push('Break long run-on thoughts into shorter, clearer sentences.');
   }
 
@@ -99,11 +99,11 @@ export async function evaluateSpeech({ topic, transcript, durationSeconds, targe
     }
   }
 
-  const lengthFactor = Math.min(1, m.wordCount / 75);
+  const lengthFactor = Math.min(1, m.wordCount / 55);
   const fillerPenalty = Math.min(3.5, m.fillerCount * 0.6);
   const paceBonus = m.wpm >= 110 && m.wpm <= 155 ? 1.2 : m.wpm > 0 ? 0.5 : 0;
 
-  const grammarScore = clampScore(5.5 + lengthFactor * 3 - m.grammarNotes.length * 1.1);
+  const grammarScore = clampScore(6.8 + lengthFactor * 2.2 - m.grammarNotes.length * 1.1);
   const vocabularyScore = clampScore(5 + m.lexicalDiversity * 4.5 + (targetWords.filter((tw) => transcript.toLowerCase().includes(tw.toLowerCase())).length * 0.5));
   const fluencyScore = clampScore(5 + lengthFactor * 3 + paceBonus - fillerPenalty);
   const pronunciationScore = clampScore(m.wordCount > 10 ? 7.2 + paceBonus * 0.5 - fillerPenalty * 0.3 : 5);

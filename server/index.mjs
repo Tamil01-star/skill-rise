@@ -10,7 +10,7 @@ import {
   runGdTurn,
   runSituationTurn,
 } from './ai.mjs';
-import { initDatabase, pool } from './db.mjs';
+import { initDatabase, pool, withDbRetry } from './db.mjs';
 
 const PORT = Number(process.env.PORT || 4000);
 
@@ -171,11 +171,13 @@ const server = http.createServer(async (req, res) => {
 
     // Real Leaderboard from Neon DB
     if (req.method === 'GET' && path === '/api/leaderboard') {
-      const rows = await pool.query(
-        `SELECT user_id, display_name, current_day, streak_current, xp, updated_at
-         FROM skillrise_users
-         ORDER BY xp DESC, current_day DESC
-         LIMIT 20`
+      const rows = await withDbRetry(() =>
+        pool.query(
+          `SELECT user_id, display_name, current_day, streak_current, xp, updated_at
+           FROM skillrise_users
+           ORDER BY xp DESC, current_day DESC
+           LIMIT 20`
+        )
       );
       return sendJson(res, 200, { entries: rows.rows });
     }
@@ -242,9 +244,11 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (req.method === 'GET') {
-        const result = await pool.query(
-          'SELECT state_json, updated_at FROM skillrise_users WHERE user_id = $1',
-          [userId]
+        const result = await withDbRetry(() =>
+          pool.query(
+            'SELECT state_json, updated_at FROM skillrise_users WHERE user_id = $1',
+            [userId]
+          )
         );
         if (result.rows.length === 0) {
           return sendJson(res, 404, { found: false });
@@ -263,9 +267,10 @@ const server = http.createServer(async (req, res) => {
           return sendJson(res, 400, { error: 'Missing state object' });
         }
 
-        const client = await pool.connect();
-        try {
-          await client.query('BEGIN');
+        await withDbRetry(async () => {
+          const client = await pool.connect();
+          try {
+            await client.query('BEGIN');
           await client.query(
             `INSERT INTO skillrise_users (user_id, state_json, current_day, total_practice_seconds, streak_current, streak_longest, xp, display_name, updated_at)
              VALUES ($1, $2::jsonb, $3, $4, $5, $6, $7, $8, NOW())
@@ -338,12 +343,13 @@ const server = http.createServer(async (req, res) => {
           }
 
           await client.query('COMMIT');
-        } catch (err) {
-          await client.query('ROLLBACK');
-          throw err;
-        } finally {
-          client.release();
-        }
+          } catch (err) {
+            await client.query('ROLLBACK');
+            throw err;
+          } finally {
+            client.release();
+          }
+        });
 
         return sendJson(res, 200, { ok: true, syncedAt: new Date().toISOString() });
       }
@@ -364,13 +370,10 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-initDatabase()
-  .then(() => {
-    server.listen(PORT, '127.0.0.1', () => {
-      console.log(`SkillRise Neon & AI API running at http://127.0.0.1:${PORT}`);
-    });
-  })
-  .catch((err) => {
-    console.error('Failed to initialize Neon PostgreSQL:', err);
-    process.exit(1);
-  });
+server.listen(PORT, '127.0.0.1', () => {
+  console.log(`SkillRise Neon & AI API running at http://127.0.0.1:${PORT}`);
+});
+
+initDatabase().catch((err) => {
+  console.warn('Neon PostgreSQL initial warm-up warning (will retry on requests):', err.message);
+});
