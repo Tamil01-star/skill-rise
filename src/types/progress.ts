@@ -68,6 +68,16 @@ export interface DayProgress {
 
 export type VocabStatus = 'unseen' | 'learned' | 'revision';
 
+export interface CustomVocabWord {
+  id: string;
+  word: string;
+  meaning: string;
+  synonym: string;
+  antonym: string;
+  example: string;
+  createdAt: string;
+}
+
 export interface JournalEntry {
   id: string;
   dayNumber: number;
@@ -78,6 +88,110 @@ export interface JournalEntry {
   personalObservations: string;
   tomorrowTarget: string;
   updatedAt: string;
+}
+
+export interface SpeakingReport {
+  id: string;
+  topic: string;
+  mode: 'studio' | 'public-speaking' | 'daily';
+  durationTargetMinutes: number;
+  actualSeconds: number;
+  transcript: string;
+  wpm: number;
+  fillerCount: number;
+  grammarScore: number;
+  vocabularyScore: number;
+  fluencyScore: number;
+  pronunciationScore: number;
+  overallScore: number;
+  suggestions: string[];
+  createdAt: string;
+}
+
+export interface InterviewReport {
+  id: string;
+  type: 'HR' | 'Technical' | 'Self-Intro' | 'Placement' | 'Random';
+  questionsAsked: string[];
+  relevanceScore: number;
+  clarityScore: number;
+  grammarScore: number;
+  structureScore: number;
+  overallScore: number;
+  feedback: string;
+  createdAt: string;
+}
+
+export interface DebateReport {
+  id: string;
+  topic: string;
+  userStance: 'Supporting' | 'Opposing';
+  roundsCompleted: number;
+  reasoningScore: number;
+  clarityScore: number;
+  relevanceScore: number;
+  vocabularyScore: number;
+  overallScore: number;
+  summary: string;
+  createdAt: string;
+}
+
+export interface GdReport {
+  id: string;
+  topic: string;
+  qualityScore: number;
+  relevanceScore: number;
+  reasoningScore: number;
+  overallScore: number;
+  suggestions: string[];
+  createdAt: string;
+}
+
+export interface QuizAttempt {
+  id: string;
+  category: 'grammar' | 'vocabulary' | 'listening';
+  topic: string;
+  correct: number;
+  total: number;
+  scorePercent: number;
+  createdAt: string;
+}
+
+export interface ConversationTurn {
+  id: string;
+  role: 'user' | 'ai';
+  text: string;
+  grammarCorrection?: string;
+  betterSentence?: string;
+  recommendedVocab?: string[];
+  timestamp: string;
+}
+
+export interface ConversationSession {
+  id: string;
+  scenario: string;
+  personality: string;
+  difficulty: string;
+  turns: ConversationTurn[];
+  createdAt: string;
+}
+
+export interface DailyChallengeProgress {
+  date: string;
+  completedIds: string[];
+}
+
+export interface GamificationState {
+  xp: number;
+  badges: string[];
+  dailyChallenge: DailyChallengeProgress;
+  weeklyTargetSessions: number;
+  activityLog: {
+    id: string;
+    label: string;
+    xpEarned: number;
+    module: string;
+    createdAt: string;
+  }[];
 }
 
 export interface AppSettings {
@@ -98,7 +212,15 @@ export interface UserProgressState {
   currentDay: number;
   days: Record<number, DayProgress>;
   vocabStatus: Record<string, VocabStatus>;
+  customVocab: CustomVocabWord[];
   journal: JournalEntry[];
+  speakingReports: SpeakingReport[];
+  interviewReports: InterviewReport[];
+  debateReports: DebateReport[];
+  gdReports: GdReport[];
+  quizAttempts: QuizAttempt[];
+  conversationHistory: ConversationSession[];
+  gamification: GamificationState;
   settings: AppSettings;
   streak: StreakInfo;
   totalPracticeSeconds: number;
@@ -109,9 +231,18 @@ export type PageId =
   | 'dashboard'
   | 'training'
   | 'roadmap'
+  | 'ai-coach'
   | 'speaking'
+  | 'ai-conversation'
+  | 'mock-interview'
+  | 'gd-simulator'
+  | 'public-speaking'
+  | 'debate-battle'
+  | 'body-language'
   | 'speech-creator'
   | 'vocabulary'
+  | 'grammar-lab'
+  | 'listening-lab'
   | 'soft-skills'
   | 'analytics'
   | 'journal'

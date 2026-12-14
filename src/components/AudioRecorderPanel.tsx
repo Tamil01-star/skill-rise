@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Mic, Square, Trash2, AlertCircle } from 'lucide-react';
+import { AlertCircle, Mic, Pause, Play, Square, Trash2 } from 'lucide-react';
 import { formatDuration } from './ActivityTimerCard';
 import { LiveSpeechAnalyzer } from './LiveSpeechAnalyzer';
 
 interface AudioRecorderPanelProps {
-  onRecordingSaved?: () => void;
+  onRecordingSaved?: (data?: { transcript: string; durationSeconds: number }) => void;
+  onTranscriptChange?: (transcript: string, durationSeconds: number) => void;
   targetWords?: string[];
 }
 
@@ -20,9 +21,10 @@ interface SpeechRecognitionLike {
 
 export const AudioRecorderPanel: React.FC<AudioRecorderPanelProps> = ({
   onRecordingSaved,
+  onTranscriptChange,
   targetWords = [],
 }) => {
-  const [recording, setRecording] = useState(false);
+  const [status, setStatus] = useState<'idle' | 'recording' | 'paused'>('idle');
   const [stopwatchSeconds, setStopwatchSeconds] = useState(0);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [transcript, setTranscript] = useState('');
@@ -33,6 +35,7 @@ export const AudioRecorderPanel: React.FC<AudioRecorderPanelProps> = ({
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const intervalRef = useRef<number | null>(null);
+  const secondsRef = useRef(0);
 
   const speechRecCtor =
     typeof window !== 'undefined'
@@ -60,6 +63,30 @@ export const AudioRecorderPanel: React.FC<AudioRecorderPanelProps> = ({
     };
   }, [audioUrl]);
 
+  const startRecognition = (baseText = '') => {
+    if (!speechRecCtor) return;
+    try {
+      const rec = new speechRecCtor();
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.lang = 'en-US';
+      rec.onresult = (event) => {
+        let sessionText = '';
+        for (let i = 0; i < event.results.length; i++) {
+          sessionText += event.results[i][0].transcript + ' ';
+        }
+        const combined = `${baseText} ${sessionText}`.trim();
+        setTranscript(combined);
+        onTranscriptChange?.(combined, secondsRef.current);
+      };
+      rec.onerror = () => {};
+      rec.start();
+      recognitionRef.current = rec;
+    } catch {
+      recognitionRef.current = null;
+    }
+  };
+
   const startRecording = async () => {
     setError(null);
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -74,6 +101,8 @@ export const AudioRecorderPanel: React.FC<AudioRecorderPanelProps> = ({
       mediaRecorderRef.current = recorder;
       chunksRef.current = [];
       setTranscript('');
+      secondsRef.current = 0;
+      setStopwatchSeconds(0);
 
       recorder.ondataavailable = (e) => {
         if (e.data.size > 0) chunksRef.current.push(e.data);
@@ -88,43 +117,52 @@ export const AudioRecorderPanel: React.FC<AudioRecorderPanelProps> = ({
         });
         stream.getTracks().forEach((t) => t.stop());
         streamRef.current = null;
-        onRecordingSaved?.();
+        onRecordingSaved?.({ transcript, durationSeconds: secondsRef.current });
       };
 
-      if (speechRecCtor) {
-        try {
-          const rec = new speechRecCtor();
-          rec.continuous = true;
-          rec.interimResults = true;
-          rec.lang = 'en-US';
-          rec.onresult = (event) => {
-            let full = '';
-            for (let i = 0; i < event.results.length; i++) {
-              full += event.results[i][0].transcript + ' ';
-            }
-            setTranscript(full);
-          };
-          rec.onerror = () => {
-            // Keep recording even if speech recognition hits a transient issue
-          };
-          rec.start();
-          recognitionRef.current = rec;
-        } catch {
-          recognitionRef.current = null;
-        }
-      }
-
+      startRecognition('');
       recorder.start();
-      setStopwatchSeconds(0);
-      setRecording(true);
+      setStatus('recording');
       intervalRef.current = window.setInterval(() => {
-        setStopwatchSeconds((s) => s + 1);
+        secondsRef.current += 1;
+        setStopwatchSeconds(secondsRef.current);
       }, 1000);
     } catch {
       setError(
-        'Microphone permission was denied or unavailable. You can still use the stopwatch and speak aloud.'
+        'Microphone permission was denied or unavailable. You can still type/paste a transcript below or use the stopwatch.'
       );
     }
+  };
+
+  const pauseRecording = () => {
+    if (intervalRef.current) {
+      window.clearInterval(intervalRef.current);
+      intervalRef.current = null;
+    }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
+      mediaRecorderRef.current.pause();
+    }
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // ignore
+      }
+      recognitionRef.current = null;
+    }
+    setStatus('paused');
+  };
+
+  const resumeRecording = () => {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'paused') {
+      mediaRecorderRef.current.resume();
+    }
+    startRecognition(transcript);
+    setStatus('recording');
+    intervalRef.current = window.setInterval(() => {
+      secondsRef.current += 1;
+      setStopwatchSeconds(secondsRef.current);
+    }, 1000);
   };
 
   const stopRecording = () => {
@@ -143,7 +181,7 @@ export const AudioRecorderPanel: React.FC<AudioRecorderPanelProps> = ({
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       mediaRecorderRef.current.stop();
     }
-    setRecording(false);
+    setStatus('idle');
   };
 
   const deleteRecording = () => {
@@ -152,7 +190,9 @@ export const AudioRecorderPanel: React.FC<AudioRecorderPanelProps> = ({
     }
     setAudioUrl(null);
     setTranscript('');
+    secondsRef.current = 0;
     setStopwatchSeconds(0);
+    onTranscriptChange?.('', 0);
   };
 
   return (
@@ -160,35 +200,66 @@ export const AudioRecorderPanel: React.FC<AudioRecorderPanelProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-sm font-semibold text-slate-900 dark:text-white">
-            Local Voice Recorder, Stopwatch &amp; Fluency Analyzer
+            Voice Recorder, Pause/Resume &amp; Live Fluency Analyzer
           </p>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Stored only in your browser session for self-review — never uploaded.
+            Audio stays strictly in your browser session for playback &amp; AI speech evaluation.
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="rounded-lg bg-white px-2.5 py-1 font-mono text-sm font-semibold text-slate-800 shadow-2xs dark:bg-slate-900 dark:text-slate-200">
             {formatDuration(stopwatchSeconds)}
           </span>
-          {!recording ? (
+          {status === 'idle' && (
             <button
               type="button"
               onClick={startRecording}
               className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
             >
               <Mic className="h-3.5 w-3.5" />
-              Record Speech
+              Start Recording
             </button>
-          ) : (
-            <button
-              type="button"
-              onClick={stopRecording}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-700"
-            >
-              <Square className="h-3.5 w-3.5" />
-              Stop Recording
-            </button>
+          )}
+          {status === 'recording' && (
+            <>
+              <button
+                type="button"
+                onClick={pauseRecording}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-2 text-xs font-semibold text-white hover:bg-amber-600"
+              >
+                <Pause className="h-3.5 w-3.5" />
+                Pause
+              </button>
+              <button
+                type="button"
+                onClick={stopRecording}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-3 py-2 text-xs font-semibold text-white hover:bg-red-700"
+              >
+                <Square className="h-3.5 w-3.5" />
+                Stop
+              </button>
+            </>
+          )}
+          {status === 'paused' && (
+            <>
+              <button
+                type="button"
+                onClick={resumeRecording}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+              >
+                <Play className="h-3.5 w-3.5" />
+                Resume
+              </button>
+              <button
+                type="button"
+                onClick={stopRecording}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-3 py-2 text-xs font-semibold text-white hover:bg-red-700"
+              >
+                <Square className="h-3.5 w-3.5" />
+                Stop
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -214,7 +285,7 @@ export const AudioRecorderPanel: React.FC<AudioRecorderPanelProps> = ({
         </div>
       )}
 
-      {(recording || transcript) && (
+      {(status !== 'idle' || transcript) && (
         <LiveSpeechAnalyzer
           transcript={transcript}
           elapsedSeconds={stopwatchSeconds}

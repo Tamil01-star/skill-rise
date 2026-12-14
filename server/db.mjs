@@ -23,7 +23,26 @@ export async function initDatabase() {
         total_practice_seconds INTEGER NOT NULL DEFAULT 0,
         streak_current INTEGER NOT NULL DEFAULT 0,
         streak_longest INTEGER NOT NULL DEFAULT 0,
+        xp INTEGER NOT NULL DEFAULT 0,
+        display_name TEXT NOT NULL DEFAULT 'Learner',
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+
+      ALTER TABLE skillrise_users ADD COLUMN IF NOT EXISTS xp INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE skillrise_users ADD COLUMN IF NOT EXISTS display_name TEXT NOT NULL DEFAULT 'Learner';
+
+      CREATE TABLE IF NOT EXISTS skillrise_auth_users (
+        user_id TEXT PRIMARY KEY,
+        email TEXT UNIQUE NOT NULL,
+        display_name TEXT NOT NULL,
+        password_hash TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS skillrise_sessions (
+        token TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        expires_at TIMESTAMPTZ NOT NULL
       );
 
       CREATE TABLE IF NOT EXISTS skillrise_evaluations (
@@ -45,6 +64,15 @@ export async function initDatabase() {
         entry_date TEXT NOT NULL,
         content JSONB NOT NULL,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS skillrise_practice_history (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        module_type TEXT NOT NULL,
+        score NUMERIC(5,2),
+        summary JSONB NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
     `);
   } finally {

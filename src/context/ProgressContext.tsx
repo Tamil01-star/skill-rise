@@ -1,13 +1,28 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { DAILY_ACTIVITIES, TOTAL_DAYS } from '../constants/stages';
-import { createEmptyDayProgress, localStorageAdapter, neonApiAdapter } from '../services/storage';
+import {
+  createEmptyDayProgress,
+  getAuthSession,
+  localStorageAdapter,
+  NEON_DEFAULT_USER_ID,
+  neonApiAdapter,
+  setAuthSession,
+  type AuthUser,
+} from '../services/storage';
 import type {
   ActivityId,
   AppSettings,
+  ConversationSession,
+  CustomVocabWord,
   DayProgress,
+  DebateReport,
+  GdReport,
+  InterviewReport,
   JournalEntry,
   PageId,
+  QuizAttempt,
   SelfEvaluationResult,
+  SpeakingReport,
   SpeechDraft,
   UserProgressState,
   VocabStatus,
@@ -20,6 +35,7 @@ interface ActiveTimer {
 
 interface ProgressContextValue {
   state: UserProgressState;
+  authUser: AuthUser | null;
   dbSyncStatus: 'syncing' | 'synced' | 'offline';
   activePage: PageId;
   setActivePage: (page: PageId) => void;
@@ -36,8 +52,18 @@ interface ProgressContextValue {
   saveSpeechDraft: (dayNumber: number, draft: SpeechDraft) => void;
   clearSpeechDraft: (dayNumber: number) => void;
   setVocabStatus: (wordId: string, status: VocabStatus) => void;
+  addCustomVocab: (word: Omit<CustomVocabWord, 'id' | 'createdAt'>) => void;
+  removeCustomVocab: (id: string) => void;
   submitSelfEvaluation: (dayNumber: number, result: SelfEvaluationResult) => { unlockedNext: boolean };
   incrementSpeakingSession: () => void;
+  addSpeakingReport: (report: Omit<SpeakingReport, 'id' | 'createdAt'>) => void;
+  addInterviewReport: (report: Omit<InterviewReport, 'id' | 'createdAt'>) => void;
+  addDebateReport: (report: Omit<DebateReport, 'id' | 'createdAt'>) => void;
+  addGdReport: (report: Omit<GdReport, 'id' | 'createdAt'>) => void;
+  addQuizAttempt: (attempt: Omit<QuizAttempt, 'id' | 'createdAt'>) => void;
+  saveConversationSession: (session: ConversationSession) => void;
+  awardXp: (xpEarned: number, label: string, module: string, badgeId?: string) => void;
+  completeDailyChallenge: (challengeId: string, xpEarned: number, label: string) => void;
   saveJournalEntry: (entry: Omit<JournalEntry, 'id' | 'updatedAt'> & { id?: string }) => void;
   deleteJournalEntry: (id: string) => void;
   updateSettings: (partial: Partial<AppSettings>) => void;
@@ -45,6 +71,9 @@ interface ProgressContextValue {
   exportProgressJson: () => string;
   importProgressJson: (raw: string) => void;
   getDayProgress: (dayNumber: number) => DayProgress;
+  loginAccount: (email: string, password: string) => Promise<void>;
+  registerAccount: (email: string, password: string, displayName: string) => Promise<void>;
+  logoutAccount: () => Promise<void>;
 }
 
 const ProgressContext = createContext<ProgressContextValue | null>(null);
@@ -59,19 +88,44 @@ function getYesterdayDateString(): string {
   return d.toISOString().slice(0, 10);
 }
 
+function computeAutoBadges(prevBadges: string[], state: UserProgressState, nextXp: number): string[] {
+  const set = new Set(prevBadges);
+  if (nextXp >= 100) set.add('Rising Voice (100 XP)');
+  if (nextXp >= 500) set.add('Fluent Builder (500 XP)');
+  if (nextXp >= 1500) set.add('Executive Speaker (1500 XP)');
+  if (state.streak.current >= 3) set.add('3-Day Consistency');
+  if (state.streak.current >= 7) set.add('7-Day Streak Master');
+  if (state.speakingReports.length >= 1) set.add('First Speech Report');
+  if (state.interviewReports.length >= 1) set.add('Interview Ready');
+  if (state.debateReports.length >= 1) set.add('Debate Challenger');
+  if (state.gdReports.length >= 1) set.add('GD Contributor');
+  return Array.from(set);
+}
+
 export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [state, setState] = useState<UserProgressState>(() => localStorageAdapter.load());
+  const initialSession = getAuthSession();
+  const [authUser, setAuthUser] = useState<AuthUser | null>(initialSession.user);
+  const activeUserId = authUser?.userId ?? NEON_DEFAULT_USER_ID;
+
+  const [state, setState] = useState<UserProgressState>(() => localStorageAdapter.load(activeUserId));
   const [dbSyncStatus, setDbSyncStatus] = useState<'syncing' | 'synced' | 'offline'>('syncing');
   const [activePage, setActivePage] = useState<PageId>('dashboard');
-  const [selectedDay, setSelectedDay] = useState<number>(() => localStorageAdapter.load().currentDay);
+  const [selectedDay, setSelectedDay] = useState<number>(() => localStorageAdapter.load(activeUserId).currentDay);
   const [activeTimer, setActiveTimer] = useState<ActiveTimer | null>(null);
   const timerRef = useRef<number | null>(null);
   const neonHydratedRef = useRef(false);
 
-  // Initial load & hydration from Neon PostgreSQL
+  // Hydrate from Neon PostgreSQL whenever activeUserId changes
   useEffect(() => {
     let cancelled = false;
-    neonApiAdapter.loadFromNeon().then(async (res) => {
+    neonHydratedRef.current = false;
+    setDbSyncStatus('syncing');
+
+    const localSnapshot = localStorageAdapter.load(activeUserId);
+    setState(localSnapshot);
+    setSelectedDay(localSnapshot.currentDay);
+
+    neonApiAdapter.loadFromNeon(activeUserId).then(async (res) => {
       if (cancelled) return;
       if (!res.reachable) {
         neonHydratedRef.current = true;
@@ -81,38 +135,38 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (res.found && res.state) {
         setState(res.state);
         setSelectedDay(res.state.currentDay);
-        localStorageAdapter.save(res.state);
+        localStorageAdapter.save(res.state, activeUserId);
         neonHydratedRef.current = true;
         setDbSyncStatus('synced');
       } else {
-        const local = localStorageAdapter.load();
-        const ok = await neonApiAdapter.saveToNeon(local);
+        const ok = await neonApiAdapter.saveToNeon(localSnapshot, activeUserId);
         if (!cancelled) {
           neonHydratedRef.current = true;
           setDbSyncStatus(ok ? 'synced' : 'offline');
         }
       }
     });
+
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [activeUserId]);
 
-  // Persist state to localStorage immediately & debounce sync to Neon PostgreSQL
+  // Persist locally & debounce-sync to Neon
   useEffect(() => {
-    localStorageAdapter.save(state);
+    localStorageAdapter.save(state, activeUserId);
     if (!neonHydratedRef.current) return;
 
     const timeoutId = window.setTimeout(async () => {
       setDbSyncStatus('syncing');
-      const ok = await neonApiAdapter.saveToNeon(state);
+      const ok = await neonApiAdapter.saveToNeon(state, activeUserId);
       setDbSyncStatus(ok ? 'synced' : 'offline');
     }, 800);
 
     return () => window.clearTimeout(timeoutId);
-  }, [state]);
+  }, [state, activeUserId]);
 
-  // Sync dark/light mode class
+  // Sync theme
   useEffect(() => {
     const root = document.documentElement;
     if (state.settings.theme === 'dark') {
@@ -122,7 +176,7 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   }, [state.settings.theme]);
 
-  // Tick active timer every 1 second
+  // Timer tick
   useEffect(() => {
     if (!activeTimer) {
       if (timerRef.current) {
@@ -198,6 +252,68 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   }, []);
 
+  const awardXp = useCallback((xpEarned: number, label: string, module: string, badgeId?: string) => {
+    setState((prev) => {
+      const nextXp = prev.gamification.xp + xpEarned;
+      const baseBadges = badgeId
+        ? Array.from(new Set([...prev.gamification.badges, badgeId]))
+        : prev.gamification.badges;
+      const badges = computeAutoBadges(baseBadges, prev, nextXp);
+      return {
+        ...prev,
+        gamification: {
+          ...prev.gamification,
+          xp: nextXp,
+          badges,
+          activityLog: [
+            {
+              id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              label,
+              xpEarned,
+              module,
+              createdAt: new Date().toISOString(),
+            },
+            ...prev.gamification.activityLog,
+          ].slice(0, 50),
+        },
+      };
+    });
+  }, []);
+
+  const completeDailyChallenge = useCallback((challengeId: string, xpEarned: number, label: string) => {
+    const today = getTodayDateString();
+    setState((prev) => {
+      const existingIds =
+        prev.gamification.dailyChallenge.date === today
+          ? prev.gamification.dailyChallenge.completedIds
+          : [];
+      if (existingIds.includes(challengeId)) return prev;
+      const nextXp = prev.gamification.xp + xpEarned;
+      return {
+        ...prev,
+        gamification: {
+          ...prev.gamification,
+          xp: nextXp,
+          badges: computeAutoBadges(prev.gamification.badges, prev, nextXp),
+          dailyChallenge: {
+            date: today,
+            completedIds: [...existingIds, challengeId],
+          },
+          activityLog: [
+            {
+              id: `dc-${Date.now()}`,
+              label,
+              xpEarned,
+              module: 'Daily Challenge',
+              createdAt: new Date().toISOString(),
+            },
+            ...prev.gamification.activityLog,
+          ].slice(0, 50),
+        },
+      };
+    });
+  }, []);
+
   const toggleActivityCompleted = useCallback(
     (dayNumber: number, activityId: ActivityId, forced?: boolean) => {
       const currentDayState = state.days[dayNumber];
@@ -254,10 +370,30 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           }
         }
 
+        const gainedXp = !curr.completed && nextCompleted ? 15 : 0;
+        const nextXp = prev.gamification.xp + gainedXp;
+
         return {
           ...prev,
           currentDay: nextCurrentDay,
           days: nextDays,
+          gamification: gainedXp
+            ? {
+                ...prev.gamification,
+                xp: nextXp,
+                badges: computeAutoBadges(prev.gamification.badges, prev, nextXp),
+                activityLog: [
+                  {
+                    id: `lvl-${dayNumber}-${activityId}-${Date.now()}`,
+                    label: `Completed Level ${dayNumber}: ${activityId}`,
+                    xpEarned: gainedXp,
+                    module: 'Daily Training',
+                    createdAt: new Date().toISOString(),
+                  },
+                  ...prev.gamification.activityLog,
+                ].slice(0, 50),
+              }
+            : prev.gamification,
         };
       });
 
@@ -375,6 +511,23 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   }, []);
 
+  const addCustomVocab = useCallback((word: Omit<CustomVocabWord, 'id' | 'createdAt'>) => {
+    setState((prev) => ({
+      ...prev,
+      customVocab: [
+        { ...word, id: `cv-${Date.now()}`, createdAt: new Date().toISOString() },
+        ...prev.customVocab,
+      ],
+    }));
+  }, []);
+
+  const removeCustomVocab = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      customVocab: prev.customVocab.filter((w) => w.id !== id),
+    }));
+  }, []);
+
   const submitSelfEvaluation = useCallback(
     (dayNumber: number, result: SelfEvaluationResult) => {
       const currentDayObj = state.days[dayNumber];
@@ -447,11 +600,29 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           }
         }
 
+        const bonusXp = dayCompleted ? 50 : 15;
+        const nextXp = prev.gamification.xp + bonusXp;
+
         return {
           ...prev,
           currentDay: nextCurrentDay,
           days: nextDays,
           streak: nextStreak,
+          gamification: {
+            ...prev.gamification,
+            xp: nextXp,
+            badges: computeAutoBadges(prev.gamification.badges, { ...prev, streak: nextStreak }, nextXp),
+            activityLog: [
+              {
+                id: `eval-${dayNumber}-${Date.now()}`,
+                label: dayCompleted ? `Cleared Level ${dayNumber}` : `Submitted Level ${dayNumber} Evaluation`,
+                xpEarned: bonusXp,
+                module: 'Evaluation',
+                createdAt: new Date().toISOString(),
+              },
+              ...prev.gamification.activityLog,
+            ].slice(0, 50),
+          },
         };
       });
 
@@ -472,6 +643,176 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       ...prev,
       speakingSessionsCompleted: prev.speakingSessionsCompleted + 1,
     }));
+  }, []);
+
+  const addSpeakingReport = useCallback((report: Omit<SpeakingReport, 'id' | 'createdAt'>) => {
+    setState((prev) => {
+      const full: SpeakingReport = {
+        ...report,
+        id: `sp-${Date.now()}`,
+        createdAt: new Date().toISOString(),
+      };
+      const nextXp = prev.gamification.xp + 35;
+      const nextReports = [full, ...prev.speakingReports];
+      const nextState: UserProgressState = {
+        ...prev,
+        speakingSessionsCompleted: prev.speakingSessionsCompleted + 1,
+        speakingReports: nextReports,
+        gamification: {
+          ...prev.gamification,
+          xp: nextXp,
+          badges: computeAutoBadges(prev.gamification.badges, { ...prev, speakingReports: nextReports }, nextXp),
+          activityLog: [
+            {
+              id: `log-${Date.now()}`,
+              label: `Speaking Studio: ${report.topic}`,
+              xpEarned: 35,
+              module: 'Speaking Studio',
+              createdAt: new Date().toISOString(),
+            },
+            ...prev.gamification.activityLog,
+          ].slice(0, 50),
+        },
+      };
+      return nextState;
+    });
+  }, []);
+
+  const addInterviewReport = useCallback((report: Omit<InterviewReport, 'id' | 'createdAt'>) => {
+    setState((prev) => {
+      const full: InterviewReport = {
+        ...report,
+        id: `int-${Date.now()}`,
+        createdAt: new Date().toISOString(),
+      };
+      const nextXp = prev.gamification.xp + 50;
+      const nextReports = [full, ...prev.interviewReports];
+      return {
+        ...prev,
+        interviewReports: nextReports,
+        gamification: {
+          ...prev.gamification,
+          xp: nextXp,
+          badges: computeAutoBadges(prev.gamification.badges, { ...prev, interviewReports: nextReports }, nextXp),
+          activityLog: [
+            {
+              id: `log-${Date.now()}`,
+              label: `${report.type} Mock Interview (${report.overallScore}/10)`,
+              xpEarned: 50,
+              module: 'Mock Interview',
+              createdAt: new Date().toISOString(),
+            },
+            ...prev.gamification.activityLog,
+          ].slice(0, 50),
+        },
+      };
+    });
+  }, []);
+
+  const addDebateReport = useCallback((report: Omit<DebateReport, 'id' | 'createdAt'>) => {
+    setState((prev) => {
+      const full: DebateReport = {
+        ...report,
+        id: `deb-${Date.now()}`,
+        createdAt: new Date().toISOString(),
+      };
+      const nextXp = prev.gamification.xp + 45;
+      const nextReports = [full, ...prev.debateReports];
+      return {
+        ...prev,
+        debateReports: nextReports,
+        gamification: {
+          ...prev.gamification,
+          xp: nextXp,
+          badges: computeAutoBadges(prev.gamification.badges, { ...prev, debateReports: nextReports }, nextXp),
+          activityLog: [
+            {
+              id: `log-${Date.now()}`,
+              label: `Debate Battle: ${report.topic}`,
+              xpEarned: 45,
+              module: 'Debate Battle',
+              createdAt: new Date().toISOString(),
+            },
+            ...prev.gamification.activityLog,
+          ].slice(0, 50),
+        },
+      };
+    });
+  }, []);
+
+  const addGdReport = useCallback((report: Omit<GdReport, 'id' | 'createdAt'>) => {
+    setState((prev) => {
+      const full: GdReport = {
+        ...report,
+        id: `gd-${Date.now()}`,
+        createdAt: new Date().toISOString(),
+      };
+      const nextXp = prev.gamification.xp + 40;
+      const nextReports = [full, ...prev.gdReports];
+      return {
+        ...prev,
+        gdReports: nextReports,
+        gamification: {
+          ...prev.gamification,
+          xp: nextXp,
+          badges: computeAutoBadges(prev.gamification.badges, { ...prev, gdReports: nextReports }, nextXp),
+          activityLog: [
+            {
+              id: `log-${Date.now()}`,
+              label: `GD Simulator: ${report.topic}`,
+              xpEarned: 40,
+              module: 'GD Simulator',
+              createdAt: new Date().toISOString(),
+            },
+            ...prev.gamification.activityLog,
+          ].slice(0, 50),
+        },
+      };
+    });
+  }, []);
+
+  const addQuizAttempt = useCallback((attempt: Omit<QuizAttempt, 'id' | 'createdAt'>) => {
+    setState((prev) => {
+      const full: QuizAttempt = {
+        ...attempt,
+        id: `qz-${Date.now()}`,
+        createdAt: new Date().toISOString(),
+      };
+      const earned = Math.max(10, Math.round(attempt.scorePercent / 3));
+      const nextXp = prev.gamification.xp + earned;
+      return {
+        ...prev,
+        quizAttempts: [full, ...prev.quizAttempts],
+        gamification: {
+          ...prev.gamification,
+          xp: nextXp,
+          badges: computeAutoBadges(prev.gamification.badges, prev, nextXp),
+          activityLog: [
+            {
+              id: `log-${Date.now()}`,
+              label: `${attempt.category.toUpperCase()} Quiz (${attempt.scorePercent}%)`,
+              xpEarned: earned,
+              module: attempt.category,
+              createdAt: new Date().toISOString(),
+            },
+            ...prev.gamification.activityLog,
+          ].slice(0, 50),
+        },
+      };
+    });
+  }, []);
+
+  const saveConversationSession = useCallback((session: ConversationSession) => {
+    setState((prev) => {
+      const exists = prev.conversationHistory.some((s) => s.id === session.id);
+      const nextHistory = exists
+        ? prev.conversationHistory.map((s) => (s.id === session.id ? session : s))
+        : [session, ...prev.conversationHistory];
+      return {
+        ...prev,
+        conversationHistory: nextHistory.slice(0, 25),
+      };
+    });
   }, []);
 
   const saveJournalEntry = useCallback(
@@ -516,23 +857,26 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const resetAllProgress = useCallback(() => {
     setActiveTimer(null);
-    const fresh = localStorageAdapter.clear();
+    const fresh = localStorageAdapter.clear(activeUserId);
     setState(fresh);
     setSelectedDay(1);
     setActivePage('dashboard');
-    void neonApiAdapter.clearNeon().then(() => neonApiAdapter.saveToNeon(fresh));
-  }, []);
+    void neonApiAdapter.clearNeon(activeUserId).then(() => neonApiAdapter.saveToNeon(fresh, activeUserId));
+  }, [activeUserId]);
 
   const exportProgressJson = useCallback(() => {
     return localStorageAdapter.exportJson(state);
   }, [state]);
 
-  const importProgressJson = useCallback((raw: string) => {
-    setActiveTimer(null);
-    const imported = localStorageAdapter.importJson(raw);
-    setState(imported);
-    setSelectedDay(imported.currentDay);
-  }, []);
+  const importProgressJson = useCallback(
+    (raw: string) => {
+      setActiveTimer(null);
+      const imported = localStorageAdapter.importJson(raw, activeUserId);
+      setState(imported);
+      setSelectedDay(imported.currentDay);
+    },
+    [activeUserId]
+  );
 
   const getDayProgress = useCallback(
     (dayNumber: number) => {
@@ -541,10 +885,51 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [state.days]
   );
 
+  const loginAccount = useCallback(async (email: string, password: string) => {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Login failed');
+    setAuthSession(data.token, data.user);
+    setAuthUser(data.user);
+  }, []);
+
+  const registerAccount = useCallback(async (email: string, password: string, displayName: string) => {
+    const res = await fetch('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password, displayName }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Registration failed');
+    setAuthSession(data.token, data.user);
+    setAuthUser(data.user);
+    setState((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, userName: data.user.displayName },
+    }));
+  }, []);
+
+  const logoutAccount = useCallback(async () => {
+    const { token } = getAuthSession();
+    if (token) {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => {});
+    }
+    setAuthSession(null, null);
+    setAuthUser(null);
+  }, []);
+
   return (
     <ProgressContext.Provider
       value={{
         state,
+        authUser,
         dbSyncStatus,
         activePage,
         setActivePage,
@@ -561,8 +946,18 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         saveSpeechDraft,
         clearSpeechDraft,
         setVocabStatus,
+        addCustomVocab,
+        removeCustomVocab,
         submitSelfEvaluation,
         incrementSpeakingSession,
+        addSpeakingReport,
+        addInterviewReport,
+        addDebateReport,
+        addGdReport,
+        addQuizAttempt,
+        saveConversationSession,
+        awardXp,
+        completeDailyChallenge,
         saveJournalEntry,
         deleteJournalEntry,
         updateSettings,
@@ -570,6 +965,9 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         exportProgressJson,
         importProgressJson,
         getDayProgress,
+        loginAccount,
+        registerAccount,
+        logoutAccount,
       }}
     >
       {children}

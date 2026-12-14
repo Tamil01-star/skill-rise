@@ -4,18 +4,22 @@ import type {
   UserProgressState,
 } from '../types/progress';
 
-const STORAGE_KEY = 'skillrise100_user_progress_v1';
+const STORAGE_KEY_PREFIX = 'skillrise100_user_progress_v1';
+const AUTH_TOKEN_KEY = 'skillrise100_auth_token';
+const AUTH_USER_KEY = 'skillrise100_auth_user';
 
-/**
- * StorageAdapter defines the persistence contract so LocalStorage
- * can be swapped or synced with Firebase / Supabase in the future.
- */
+export interface AuthUser {
+  userId: string;
+  email: string;
+  displayName: string;
+}
+
 export interface StorageAdapter {
-  load(): UserProgressState;
-  save(state: UserProgressState): void;
-  clear(): UserProgressState;
+  load(userId?: string): UserProgressState;
+  save(state: UserProgressState, userId?: string): void;
+  clear(userId?: string): UserProgressState;
   exportJson(state: UserProgressState): string;
-  importJson(rawJson: string): UserProgressState;
+  importJson(rawJson: string, userId?: string): UserProgressState;
 }
 
 export function createEmptyDayProgress(
@@ -59,12 +63,30 @@ export function createInitialProgressState(): UserProgressState {
   for (let d = 1; d <= 100; d++) {
     days[d] = createEmptyDayProgress(d, d === 1);
   }
+  const today = new Date().toISOString().slice(0, 10);
   return {
-    version: 1,
+    version: 2,
     currentDay: 1,
     days,
     vocabStatus: {},
+    customVocab: [],
     journal: [],
+    speakingReports: [],
+    interviewReports: [],
+    debateReports: [],
+    gdReports: [],
+    quizAttempts: [],
+    conversationHistory: [],
+    gamification: {
+      xp: 0,
+      badges: [],
+      dailyChallenge: {
+        date: today,
+        completedIds: [],
+      },
+      weeklyTargetSessions: 5,
+      activityLog: [],
+    },
     settings: {
       theme: 'light',
       reminderEnabled: false,
@@ -80,7 +102,7 @@ export function createInitialProgressState(): UserProgressState {
   };
 }
 
-function normalizeState(parsed: Partial<UserProgressState>): UserProgressState {
+export function normalizeState(parsed: Partial<UserProgressState>): UserProgressState {
   const base = createInitialProgressState();
   const mergedDays: Record<number, DayProgress> = { ...base.days };
 
@@ -103,12 +125,14 @@ function normalizeState(parsed: Partial<UserProgressState>): UserProgressState {
           dayNumber: d,
           unlocked: d === 1 ? true : Boolean(existing.unlocked),
           activities: mergedActivities,
-          listeningNotes: Array.isArray(existing.listeningNotes) && existing.listeningNotes.length === 3
-            ? [existing.listeningNotes[0] ?? '', existing.listeningNotes[1] ?? '', existing.listeningNotes[2] ?? '']
-            : emptyDay.listeningNotes,
-          softSkillsNotes: Array.isArray(existing.softSkillsNotes) && existing.softSkillsNotes.length === 3
-            ? [existing.softSkillsNotes[0] ?? '', existing.softSkillsNotes[1] ?? '', existing.softSkillsNotes[2] ?? '']
-            : emptyDay.softSkillsNotes,
+          listeningNotes:
+            Array.isArray(existing.listeningNotes) && existing.listeningNotes.length === 3
+              ? [existing.listeningNotes[0] ?? '', existing.listeningNotes[1] ?? '', existing.listeningNotes[2] ?? '']
+              : emptyDay.listeningNotes,
+          softSkillsNotes:
+            Array.isArray(existing.softSkillsNotes) && existing.softSkillsNotes.length === 3
+              ? [existing.softSkillsNotes[0] ?? '', existing.softSkillsNotes[1] ?? '', existing.softSkillsNotes[2] ?? '']
+              : emptyDay.softSkillsNotes,
           speechDraft: {
             ...emptyDay.speechDraft,
             ...(existing.speechDraft ?? {}),
@@ -122,8 +146,11 @@ function normalizeState(parsed: Partial<UserProgressState>): UserProgressState {
     }
   }
 
+  const today = new Date().toISOString().slice(0, 10);
+  const existingDaily = parsed.gamification?.dailyChallenge;
+
   return {
-    version: 1,
+    version: 2,
     currentDay:
       typeof parsed.currentDay === 'number' &&
       parsed.currentDay >= 1 &&
@@ -132,7 +159,29 @@ function normalizeState(parsed: Partial<UserProgressState>): UserProgressState {
         : 1,
     days: mergedDays,
     vocabStatus: parsed.vocabStatus ?? {},
+    customVocab: Array.isArray(parsed.customVocab) ? parsed.customVocab : [],
     journal: Array.isArray(parsed.journal) ? parsed.journal : [],
+    speakingReports: Array.isArray(parsed.speakingReports) ? parsed.speakingReports : [],
+    interviewReports: Array.isArray(parsed.interviewReports) ? parsed.interviewReports : [],
+    debateReports: Array.isArray(parsed.debateReports) ? parsed.debateReports : [],
+    gdReports: Array.isArray(parsed.gdReports) ? parsed.gdReports : [],
+    quizAttempts: Array.isArray(parsed.quizAttempts) ? parsed.quizAttempts : [],
+    conversationHistory: Array.isArray(parsed.conversationHistory) ? parsed.conversationHistory : [],
+    gamification: {
+      xp: typeof parsed.gamification?.xp === 'number' ? parsed.gamification.xp : 0,
+      badges: Array.isArray(parsed.gamification?.badges) ? parsed.gamification.badges : [],
+      dailyChallenge:
+        existingDaily && existingDaily.date === today
+          ? existingDaily
+          : { date: today, completedIds: [] },
+      weeklyTargetSessions:
+        typeof parsed.gamification?.weeklyTargetSessions === 'number'
+          ? parsed.gamification.weeklyTargetSessions
+          : 5,
+      activityLog: Array.isArray(parsed.gamification?.activityLog)
+        ? parsed.gamification.activityLog
+        : [],
+    },
     settings: {
       ...base.settings,
       ...(parsed.settings ?? {}),
@@ -152,10 +201,16 @@ function normalizeState(parsed: Partial<UserProgressState>): UserProgressState {
   };
 }
 
+function getStorageKey(userId = 'default-learner'): string {
+  return userId === 'default-learner'
+    ? STORAGE_KEY_PREFIX
+    : `${STORAGE_KEY_PREFIX}_${userId}`;
+}
+
 export const localStorageAdapter: StorageAdapter = {
-  load(): UserProgressState {
+  load(userId = 'default-learner'): UserProgressState {
     try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
+      const raw = window.localStorage.getItem(getStorageKey(userId));
       if (!raw) return createInitialProgressState();
       const parsed = JSON.parse(raw) as Partial<UserProgressState>;
       return normalizeState(parsed);
@@ -164,19 +219,20 @@ export const localStorageAdapter: StorageAdapter = {
     }
   },
 
-  save(state: UserProgressState): void {
+  save(state: UserProgressState, userId = 'default-learner'): void {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      window.localStorage.setItem(getStorageKey(userId), JSON.stringify(state));
     } catch (err) {
       console.error('Failed to save progress to localStorage:', err);
     }
   },
 
-  clear(): UserProgressState {
+  clear(userId = 'default-learner'): UserProgressState {
     const fresh = createInitialProgressState();
     try {
-      window.localStorage.removeItem(STORAGE_KEY);
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
+      const key = getStorageKey(userId);
+      window.localStorage.removeItem(key);
+      window.localStorage.setItem(key, JSON.stringify(fresh));
     } catch (err) {
       console.error('Failed to clear localStorage:', err);
     }
@@ -187,18 +243,50 @@ export const localStorageAdapter: StorageAdapter = {
     return JSON.stringify(state, null, 2);
   },
 
-  importJson(rawJson: string): UserProgressState {
+  importJson(rawJson: string, userId = 'default-learner'): UserProgressState {
     const parsed = JSON.parse(rawJson) as Partial<UserProgressState>;
     if (!parsed || typeof parsed !== 'object' || !parsed.days) {
       throw new Error('Invalid SkillRise 100 backup file.');
     }
     const normalized = normalizeState(parsed);
-    this.save(normalized);
+    this.save(normalized, userId);
     return normalized;
   },
 };
 
 export const NEON_DEFAULT_USER_ID = 'default-learner';
+
+export function getAuthSession(): { token: string | null; user: AuthUser | null } {
+  try {
+    const token = window.localStorage.getItem(AUTH_TOKEN_KEY);
+    const rawUser = window.localStorage.getItem(AUTH_USER_KEY);
+    const user = rawUser ? (JSON.parse(rawUser) as AuthUser) : null;
+    return { token, user };
+  } catch {
+    return { token: null, user: null };
+  }
+}
+
+export function setAuthSession(token: string | null, user: AuthUser | null): void {
+  try {
+    if (token && user) {
+      window.localStorage.setItem(AUTH_TOKEN_KEY, token);
+      window.localStorage.setItem(AUTH_USER_KEY, JSON.stringify(user));
+    } else {
+      window.localStorage.removeItem(AUTH_TOKEN_KEY);
+      window.localStorage.removeItem(AUTH_USER_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function authHeaders(): HeadersInit {
+  const { token } = getAuthSession();
+  return token
+    ? { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
+    : { 'Content-Type': 'application/json' };
+}
 
 export const neonApiAdapter = {
   async loadFromNeon(userId = NEON_DEFAULT_USER_ID): Promise<{
@@ -207,7 +295,9 @@ export const neonApiAdapter = {
     state?: UserProgressState;
   }> {
     try {
-      const res = await fetch(`/api/progress/${encodeURIComponent(userId)}`);
+      const res = await fetch(`/api/progress/${encodeURIComponent(userId)}`, {
+        headers: authHeaders(),
+      });
       if (res.status === 404) {
         return { reachable: true, found: false };
       }
@@ -231,7 +321,7 @@ export const neonApiAdapter = {
     try {
       const res = await fetch(`/api/progress/${encodeURIComponent(userId)}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(),
         body: JSON.stringify({ state }),
       });
       return res.ok;
@@ -244,6 +334,7 @@ export const neonApiAdapter = {
     try {
       const res = await fetch(`/api/progress/${encodeURIComponent(userId)}`, {
         method: 'DELETE',
+        headers: authHeaders(),
       });
       return res.ok;
     } catch {

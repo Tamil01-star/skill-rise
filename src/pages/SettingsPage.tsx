@@ -1,6 +1,8 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bell,
+  Cpu,
+  Database,
   Download,
   Moon,
   RotateCcw,
@@ -11,15 +13,27 @@ import {
 } from 'lucide-react';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useProgress } from '../context/ProgressContext';
+import { aiClient } from '../services/aiClient';
 
 export const SettingsPage: React.FC = () => {
   const {
     state,
+    authUser,
+    dbSyncStatus,
     updateSettings,
     resetAllProgress,
     exportProgressJson,
     importProgressJson,
   } = useProgress();
+
+  const [aiStatus, setAiStatus] = useState<{ geminiConfigured: boolean; mode: string }>({
+    geminiConfigured: false,
+    mode: 'checking',
+  });
+
+  useEffect(() => {
+    void aiClient.getStatus().then(setAiStatus);
+  }, []);
 
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -80,6 +94,39 @@ export const SettingsPage: React.FC = () => {
           {statusMsg.text}
         </div>
       )}
+
+      {/* Profile & Appearance */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900 space-y-5">
+        <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+          AI Engine &amp; Database Status
+        </h3>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 text-xs">
+          <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-3.5 dark:bg-slate-800/50">
+            <Cpu className="h-5 w-5 text-blue-600" />
+            <div>
+              <p className="font-bold text-slate-900 dark:text-white">
+                {aiStatus.geminiConfigured ? 'Google Gemini API Active' : 'Smart Local NLP Evaluator'}
+              </p>
+              <p className="text-slate-500">
+                {aiStatus.geminiConfigured
+                  ? 'Live LLM responses enabled securely via server .env'
+                  : 'Add GEMINI_API_KEY in server .env to upgrade to live Gemini responses'}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-3.5 dark:bg-slate-800/50">
+            <Database className="h-5 w-5 text-emerald-600" />
+            <div>
+              <p className="font-bold text-slate-900 dark:text-white">
+                Neon PostgreSQL ({dbSyncStatus})
+              </p>
+              <p className="text-slate-500">
+                Account: {authUser ? `${authUser.displayName} (${authUser.email})` : 'Default Learner Profile'}
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
 
       {/* Profile & Appearance */}
       <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900 space-y-5">

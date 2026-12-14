@@ -1,9 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import { MobileHeader, Sidebar } from './components/Sidebar';
 import { ProgressProvider, useProgress } from './context/ProgressContext';
+import { AiCoachPage } from './pages/AiCoachPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
+import { BodyLanguagePage } from './pages/BodyLanguagePage';
+import { ConversationPage } from './pages/ConversationPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { DebateBattlePage } from './pages/DebateBattlePage';
+import { GrammarLabPage } from './pages/GrammarLabPage';
+import { GroupDiscussionPage } from './pages/GroupDiscussionPage';
 import { JournalPage } from './pages/JournalPage';
+import { ListeningLabPage } from './pages/ListeningLabPage';
+import { MockInterviewPage } from './pages/MockInterviewPage';
+import { PublicSpeakingPage } from './pages/PublicSpeakingPage';
 import { RoadmapPage } from './pages/RoadmapPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { SoftSkillsLabPage } from './pages/SoftSkillsLabPage';
@@ -28,12 +37,30 @@ const AppShell: React.FC = () => {
         return <TrainingPage />;
       case 'roadmap':
         return <RoadmapPage />;
+      case 'ai-coach':
+        return <AiCoachPage />;
       case 'speaking':
         return <SpeakingPracticePage />;
+      case 'ai-conversation':
+        return <ConversationPage />;
+      case 'mock-interview':
+        return <MockInterviewPage />;
+      case 'gd-simulator':
+        return <GroupDiscussionPage />;
+      case 'public-speaking':
+        return <PublicSpeakingPage />;
+      case 'debate-battle':
+        return <DebateBattlePage />;
+      case 'body-language':
+        return <BodyLanguagePage />;
       case 'speech-creator':
         return <SpeechCreatorPage />;
       case 'vocabulary':
         return <VocabularyBankPage />;
+      case 'grammar-lab':
+        return <GrammarLabPage />;
+      case 'listening-lab':
+        return <ListeningLabPage />;
       case 'soft-skills':
         return <SoftSkillsLabPage />;
       case 'analytics':
