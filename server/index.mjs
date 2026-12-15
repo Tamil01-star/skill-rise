@@ -86,10 +86,17 @@ const server = http.createServer(async (req, res) => {
 
   try {
     if (req.method === 'GET' && path === '/api/health') {
-      await pool.query('SELECT 1');
+      let databaseReachable = false;
+      try {
+        await withDbRetry(() => pool.query('SELECT 1'), 1);
+        databaseReachable = true;
+      } catch {
+        databaseReachable = false;
+      }
       return sendJson(res, 200, {
         ok: true,
-        database: 'neon-postgresql',
+        database: databaseReachable ? 'neon-postgresql' : 'local-fallback',
+        databaseReachable,
         geminiConfigured: isGeminiConfigured(),
       });
     }
